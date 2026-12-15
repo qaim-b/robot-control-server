@@ -1,0 +1,10 @@
+build/
+out/
+.cache/
+compile_commands.json
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.log
+/tmp/
