@@ -1,0 +1,9 @@
+# FK reference check: MuJoCo mj_kinematics on arm-motion-control/models/ur5e_torque.xml vs the
+# poses recorded in the amc viewer bundle seed0 (full cell model), at every frame with a logged q.
+# command: python3 tests/bridge/make_fk_fixture.py --bundle <amc-viewer>/viewer/public/data/seed0
+# amc-viewer commit: 69e43f2 (viewer/public/data uncommitted changes: 0); arm-motion-control commit: 9537b6a
+bundle seed0 (cell_seed0.mjb, sha256 50008fae09e4ca7a...): 181 frames with a logged q
+max |position difference| over 7 bodies: 8.209e-08 m
+max rotation difference over 7 bodies:  2.170e-07 rad
+max |tcp difference|:                     8.689e-08 m
+(the bundle stores float32: differences of ~1e-7 m and ~1e-6 rad are rounding)
