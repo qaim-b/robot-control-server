@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run a command inside the Linux dev container.
 #   scripts/dev.sh "cmake --preset dev && cmake --build --preset dev && ctest --preset dev"
-# Sibling repos (arm-motion-control, robot-control-server) are mounted at /ws/<name>.
+# Sibling repos (arm-motion-control, robot-control-server) are mounted at /ws/<name>,
+# and so is this checkout itself (worktrees have other folder names).
 # Build trees live in the Docker volume "robotics-build" at /ws/build, never in the repo
 # (the repo sits in OneDrive, which would try to sync every object file).
 set -euo pipefail
@@ -21,14 +22,19 @@ for repo in arm-motion-control robot-control-server; do
     mounts+=(-v "$(winpath "$parent/$repo"):/ws/$repo")
   fi
 done
-
-# always mount this checkout itself (worktrees have other folder names)
 case " ${mounts[*]} " in *":/ws/$name "*) ;; *) mounts+=(-v "$(winpath "$here"):/ws/$name") ;; esac
+
+# docker/seccomp.json = Docker's default seccomp profile plus one call ThreadSanitizer needs
+# at start-up: personality(ADDR_NO_RANDOMIZE). Nothing else is loosened.
+security=()
+if [ -f "$here/docker/seccomp.json" ]; then
+  security=(--security-opt "seccomp=$(winpath "$here/docker")/seccomp.json")
+fi
 
 tty=()
 if [ -t 0 ] && [ -t 1 ]; then tty=(-t); fi
 
 exec docker run --rm -i "${tty[@]}" \
-  --cap-add=SYS_NICE --ulimit rtprio=99 --ulimit memlock=-1 \
+  --cap-add=SYS_NICE --ulimit rtprio=99 --ulimit memlock=-1 "${security[@]}" \
   "${mounts[@]}" -v robotics-build:/ws/build \
   -w "/ws/$name" "$image" bash -lc "$*"
