@@ -38,8 +38,16 @@ option(RCS_ALLOC_GUARD "Abort on heap allocation from real-time threads" ${_rcs_
 # sets RCS_AMC_GIT_REPOSITORY to the GitHub URL and RCS_WITH_AMC=ON).
 set(RCS_AMC_GIT_REPOSITORY "/ws/arm-motion-control" CACHE STRING
     "arm-motion-control git repository: local path or URL")
-set(RCS_AMC_GIT_TAG "329c6eef9f5b426f7a6ad29f9e998020380b0fdb" CACHE STRING
-    "arm-motion-control commit to build against (M0+M1: RobotModel, FK/IK, Simulation)")
+# The pin is a normal variable, so bumping it here also takes effect in existing build trees.
+# RCS_AMC_GIT_TAG_OVERRIDE (cache) builds against another commit without editing this file.
+set(_rcs_amc_pinned_tag "3ccad088175dd4b467bbca6282359741c981688c")  # M0+M1: model, FK/IK, sim
+set(RCS_AMC_GIT_TAG_OVERRIDE "" CACHE STRING
+    "arm-motion-control commit to build against instead of the pinned one (empty = pinned)")
+if(RCS_AMC_GIT_TAG_OVERRIDE)
+  set(RCS_AMC_GIT_TAG "${RCS_AMC_GIT_TAG_OVERRIDE}")
+else()
+  set(RCS_AMC_GIT_TAG "${_rcs_amc_pinned_tag}")
+endif()
 if(EXISTS "${RCS_AMC_GIT_REPOSITORY}")
   set(_rcs_amc_default ON)
 else()

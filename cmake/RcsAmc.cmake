@@ -1,6 +1,7 @@
 # arm-motion-control (amc) as a FetchContent dependency (RCS_WITH_AMC=ON).
 #
-# Source: git repository RCS_AMC_GIT_REPOSITORY at commit RCS_AMC_GIT_TAG. Locally that is the
+# Source: git repository RCS_AMC_GIT_REPOSITORY at commit RCS_AMC_GIT_TAG (the pin in the root
+# CMakeLists.txt, or RCS_AMC_GIT_TAG_OVERRIDE). Locally that is the
 # sibling checkout mounted at /ws/arm-motion-control; the clone is taken from its committed
 # history, so uncommitted work in that checkout never leaks into this build. CI can point
 # RCS_AMC_GIT_REPOSITORY at GitHub. FetchContent's standard override also works:
