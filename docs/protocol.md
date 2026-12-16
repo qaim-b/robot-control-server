@@ -160,6 +160,14 @@ One frame per message, published at `publish_rate_hz` (default 250 Hz) from a `t
 API thread falls behind (for example because of a long request batch), the missed ticks are
 folded into a single message carrying the latest state, rather than a burst of stale copies.
 
+**`sequence` strictly increases.** Every state message has a larger `sequence` than the one
+before it on the stream: never the same, never smaller. The server guarantees this itself. On
+each tick it reads the latest sample, and if that sample's `sequence` is not greater than the
+last one it published, it publishes nothing. This happens when the source has no new sample
+yet, for example when two ticks land in the same 1 ms control cycle. The skipped tick is counted
+with the folded ticks (`ApiServerStats::publish_ticks_missed`), and the next tick publishes the
+latest state.
+
 ```json
 {"schema_version": 1, "type": "state",
  "state": {"sequence": 123456, "timestamp_ns": 812345678901, "mode": 2, "fault_code": 0,
@@ -168,14 +176,15 @@ folded into a single message carrying the latest state, rather than a burst of s
 
 | Key in `state` | Type | Meaning |
 |---|---|---|
-| `sequence` | uint64 | control-cycle counter of the writer (1 kHz). Increases monotonically, so gaps mean messages were dropped or skipped |
+| `sequence` | uint64 | sample counter of the state source: the control-cycle counter (1 kHz) for the real controller, one per sample for the stub backend (`rcs_api_demo`). Strictly increasing on the stream (see above). The step between consecutive messages is not fixed: it is the number of samples the source took in between (about 4 at 1 kHz control and 250 Hz publishing). A larger step than usual means samples were not published (late ticks folded) or this subscriber dropped messages (HWM, conflate) |
 | `timestamp_ns` | uint64 | CLOCK_MONOTONIC time of the sample on the server |
 | `mode` | uint | 0 IDLE, 1 PLANNING, 2 MOVING, 3 STOPPING, 4 FAULT, 5 ESTOP, 6 RECOVERING |
 | `fault_code` | uint32 | 0 = no fault |
 | `job_id` | uint64 | job being executed, 0 = none |
 | `q`, `qd`, `tau` | float[6] | joint positions [rad], velocities [rad/s], torques [N·m] |
 
-`GetState` returns the same `state` map inside `result`.
+`GetState` returns the same `state` map inside `result`. It reads the source directly and is not
+part of the stream's ordering: its `sequence` may equal that of a state message (the same sample).
 
 **Backpressure.** The PUB socket has `ZMQ_SNDHWM` = 64 messages per subscriber and a kernel send
 buffer (`SO_SNDBUF`) of 128 KiB. A subscriber that stops reading fills its own queue. After that

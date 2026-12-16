@@ -47,7 +47,7 @@ constexpr std::memory_order kRelaxed = std::memory_order_relaxed;
 
 ApiServer::ApiServer(ApiServerConfig config, CommandSink& sink, StateSource& state,
                      zmq::context_t* ctx)
-    : config_(std::move(config)), handler_(config_.handler, sink, state), state_(state) {
+    : config_(std::move(config)), handler_(config_.handler, sink, state), publisher_(state) {
   if (ctx == nullptr) {
     owned_ctx_ = std::make_unique<zmq::context_t>(1);
     ctx_ = owned_ctx_.get();
@@ -92,8 +92,8 @@ void ApiServer::stop() {
 ApiServerStats ApiServer::stats() const noexcept {
   ApiServerStats s;
   s.handler = handler_.stats();
-  s.published = published_.load(kRelaxed);
-  s.publish_ticks_missed = ticks_missed_.load(kRelaxed);
+  s.published = publisher_.published();
+  s.publish_ticks_missed = publisher_.ticks_folded();
   s.bad_envelopes = bad_envelopes_.load(kRelaxed);
   return s;
 }
@@ -152,7 +152,6 @@ void ApiServer::run(std::promise<void>& started) noexcept {
 
   // ---- loop ----
   Bytes reply;
-  Bytes state_buf;
   zmq_pollitem_t items[3] = {
       {router.handle(), 0, ZMQ_POLLIN, 0},
       {nullptr, wake_fd_, ZMQ_POLLIN, 0},
@@ -215,17 +214,17 @@ void ApiServer::run(std::promise<void>& started) noexcept {
 
       if (nitems == 3 && (items[2].revents & ZMQ_POLLIN) != 0) {
         std::uint64_t expirations = 0;
-        if (::read(timer.get(), &expirations, sizeof expirations) == sizeof expirations &&
-            expirations > 1) {
-          // We were late (e.g. a long request batch): publish the latest state once instead of
-          // a burst of identical messages.
-          ticks_missed_.fetch_add(expirations - 1, kRelaxed);
+        if (::read(timer.get(), &expirations, sizeof expirations) != sizeof expirations) {
+          expirations = 1;  // readable but no count: treat it as one tick
         }
-        encode_state(state_.snapshot(), state_buf);
-        // PUB never blocks: a subscriber whose queue is at its HWM silently misses this message.
-        if (pub.send(zmq::buffer(state_buf), zmq::send_flags::dontwait)) {
-          published_.fetch_add(1, kRelaxed);
-        }
+        // If we were late (e.g. a long request batch), the late ticks are folded into one
+        // message with the latest state instead of a burst of identical ones. A snapshot whose
+        // sequence has not advanced past the last published one is not sent at all.
+        publisher_.on_timer(expirations, [&pub](ByteView msg) {
+          // PUB never blocks: a subscriber whose queue is at its HWM silently misses this message.
+          return pub.send(zmq::const_buffer(msg.data(), msg.size()), zmq::send_flags::dontwait)
+              .has_value();
+        });
       }
     }
   } catch (const std::exception& e) {

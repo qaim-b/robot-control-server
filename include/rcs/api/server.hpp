@@ -3,8 +3,9 @@
 //
 // The API thread blocks in zmq_poll() on three things and nothing else:
 //   - the ROUTER socket            -> handle up to `max_batch` requests, reply to each;
-//   - a timerfd (publish period)   -> read one StateSource snapshot, publish it (never blocks:
-//                                     PUB drops for a subscriber whose queue is at its HWM);
+//   - a timerfd (publish period)   -> read one StateSource snapshot, publish it unless its
+//                                     sequence has not advanced (StatePublisher); never blocks:
+//                                     PUB drops for a subscriber whose queue is at its HWM;
 //   - an eventfd (stop request)    -> leave the loop, close sockets with linger 0, exit.
 // So stop() wakes the thread at once and shutdown cannot hang.
 #pragma once
@@ -18,6 +19,7 @@
 
 #include "rcs/api/backend.hpp"
 #include "rcs/api/request_handler.hpp"
+#include "rcs/api/state_publisher.hpp"
 
 namespace zmq {
 class context_t;
@@ -45,9 +47,12 @@ struct ApiServerConfig {
 
 struct ApiServerStats {
   HandlerStats handler;
-  std::uint64_t published = 0;             // state messages handed to the PUB socket
-  std::uint64_t publish_ticks_missed = 0;  // timer expirations folded into one publish
-  std::uint64_t bad_envelopes = 0;         // ROUTER messages with an unexpected frame layout
+  std::uint64_t published = 0;  // state messages handed to the PUB socket
+  // Timer ticks that produced no message: late expirations folded into one publish, and ticks
+  // whose snapshot had not advanced past the last published sequence. published +
+  // publish_ticks_missed = timer ticks.
+  std::uint64_t publish_ticks_missed = 0;
+  std::uint64_t bad_envelopes = 0;  // ROUTER messages with an unexpected frame layout
 };
 
 class ApiServer {
@@ -79,7 +84,7 @@ class ApiServer {
 
   ApiServerConfig config_;
   RequestHandler handler_;
-  StateSource& state_;
+  StatePublisher publisher_;
   std::unique_ptr<zmq::context_t> owned_ctx_;
   zmq::context_t* ctx_;
 
@@ -89,8 +94,6 @@ class ApiServer {
   std::string bound_router_;
   std::string bound_pub_;
 
-  std::atomic<std::uint64_t> published_{0};
-  std::atomic<std::uint64_t> ticks_missed_{0};
   std::atomic<std::uint64_t> bad_envelopes_{0};
 };
 

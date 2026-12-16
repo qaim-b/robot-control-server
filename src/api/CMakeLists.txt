@@ -111,7 +111,8 @@ if(RCS_BUILD_TESTS AND NOT RCS_API_FUZZ)
     ${_t}/test_codec.cpp ${_t}/test_validation.cpp ${_t}/test_fuzz_regressions.cpp
     ${_t}/fuzz/fuzz_decode.cpp)
   rcs_api_add_test(rcs_api_logic_test SOURCES
-    ${_t}/test_idempotency_cache.cpp ${_t}/test_request_handler.cpp ${_t}/test_stub_robot.cpp)
+    ${_t}/test_idempotency_cache.cpp ${_t}/test_request_handler.cpp ${_t}/test_stub_robot.cpp
+    ${_t}/test_state_publisher.cpp)
   rcs_api_add_test(rcs_api_server_test SERIAL SOURCES
     ${_t}/test_server.cpp ${_t}/test_stalled_subscriber.cpp)
 

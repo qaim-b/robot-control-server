@@ -139,7 +139,8 @@ inline constexpr std::uint8_t kNumRobotModes = 7;
 std::string_view to_string(RobotMode mode) noexcept;
 
 struct RobotStateSnapshot {
-  std::uint64_t sequence = 0;      // control-cycle counter of the writer; strictly increasing
+  std::uint64_t sequence = 0;      // sample counter of the writer (control cycle); may repeat
+                                   // across reads, never on the state stream (StatePublisher)
   std::uint64_t timestamp_ns = 0;  // CLOCK_MONOTONIC time of the sample [ns]
   RobotMode mode = RobotMode::kIdle;
   std::uint32_t fault_code = 0;  // 0 = no fault

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <zmq.hpp>
 #include <zmq_addon.hpp>
@@ -226,6 +228,55 @@ TEST_P(Server, StopIsPromptEvenWithClientsConnectedAndTraffic) {
   const auto ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
   EXPECT_LT(ms, 500.0);
   EXPECT_FALSE(server->running());
+}
+
+// A source that never produces a new sample, like a seqlock read again within one control cycle.
+// It signals when it has been read `wanted` times, so the test waits on a condition, not a clock.
+class FrozenState : public StateSource {
+ public:
+  explicit FrozenState(std::uint64_t wanted) : wanted_(wanted) {}
+  RobotStateSnapshot snapshot() const override {
+    RobotStateSnapshot s;
+    s.sequence = 7;
+    std::lock_guard lock(mu_);
+    if (++calls_ == wanted_) read_enough_.notify_all();
+    return s;
+  }
+  bool wait_until_read_enough() const {
+    std::unique_lock lock(mu_);
+    // Hang guard only: at 1 kHz this takes a few ms.
+    return read_enough_.wait_for(lock, 30s, [&] { return calls_ >= wanted_; });
+  }
+  std::uint64_t calls() const {
+    std::lock_guard lock(mu_);
+    return calls_;
+  }
+
+ private:
+  const std::uint64_t wanted_;
+  mutable std::mutex mu_;
+  mutable std::condition_variable read_enough_;
+  mutable std::uint64_t calls_ = 0;
+};
+
+TEST(ServerStateStream, ASequenceThatDoesNotAdvanceIsPublishedOnce) {
+  zmq::context_t ctx;
+  test::FakeSink sink;
+  FrozenState state(5);
+  ApiServerConfig cfg;
+  cfg.router_endpoint = "inproc://frozen-router";
+  cfg.pub_endpoint = "inproc://frozen-pub";
+  cfg.publish_rate_hz = 1000.0;
+  ApiServer server(cfg, sink, state, &ctx);
+  server.start();
+  ASSERT_TRUE(state.wait_until_read_enough());
+  server.stop();  // joins the API thread: every tick it handled is accounted for
+  const ApiServerStats s = server.stats();
+  const std::uint64_t reads = state.calls();
+  EXPECT_GE(reads, 5U);
+  EXPECT_EQ(s.published, 1U);  // the first read; every later one had the same sequence
+  // Each later read folded its tick (plus any late ticks, hence >=).
+  EXPECT_GE(s.publish_ticks_missed, reads - 1);
 }
 
 TEST(ServerLifecycle, RepeatedStartStopNeverHangs) {
