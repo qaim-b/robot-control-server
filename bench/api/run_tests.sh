@@ -3,14 +3,14 @@
 # (C++ gtest binaries + the Python client test, all registered with ctest).
 #
 # Run in the dev container from the repository root:
-#   scripts/dev.sh "bench/api/run_tests.sh"            # PRESETS="dev asan tsan clang-dev"
+#   scripts/dev.sh "bench/api/run_tests.sh"            # PRESETS="dev asan tsan clang-dev release"
 # Writes one summary block per preset to docs/results/m4_tests.txt.
 set -uo pipefail
 
 OUT=${OUT:-docs/results/m4_tests.txt}
 # Build root of the presets (TEMPORARY api-branch value; main uses /ws/build/robot-control-server).
 BUILD_ROOT=${BUILD_ROOT:-/ws/build/rcs-api}
-PRESETS=${PRESETS:-"dev asan tsan clang-dev"}
+PRESETS=${PRESETS:-"dev asan tsan clang-dev release"}
 TSAN_RETRY_LOG=${RCS_TSAN_RETRY_LOG:-$BUILD_ROOT/logs/tsan_retries.log}
 mkdir -p "$(dirname "$OUT")"
 
@@ -18,7 +18,7 @@ mkdir -p "$(dirname "$OUT")"
   echo "# M4 test runs: configure + build (warnings are errors) + ctest, per preset"
   echo "date_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)  (host clock is known to be ~9 h behind)"
   echo "uname -a: $(uname -a)"
-  echo "git: $(git rev-parse --short HEAD 2>/dev/null || echo 'n/a (worktree .git not visible in container)')"
+  echo "git: ${GIT_REV:-$(git rev-parse --short HEAD 2>/dev/null || echo 'n/a, pass GIT_REV')}"
 } > "$OUT"
 
 overall=0
