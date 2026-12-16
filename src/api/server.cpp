@@ -10,7 +10,6 @@
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
-#include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <zmq.hpp>
@@ -102,32 +101,33 @@ ApiServerStats ApiServer::stats() const noexcept {
 void ApiServer::run(std::promise<void>& started) noexcept {
   ::pthread_setname_np(::pthread_self(), "rcs_api");
 
-  std::optional<zmq::socket_t> router;
-  std::optional<zmq::socket_t> pub;
+  // Default-constructed sockets hold no handle and close nothing. (Not std::optional: GCC 13 -O3
+  // reports a false -Wmaybe-uninitialized in optional<socket_t>'s destructor.)
+  zmq::socket_t router;
+  zmq::socket_t pub;
   Fd timer;
 
   // ---- setup: everything is created on this thread, which is the only one that uses it ----
   try {
-    router.emplace(*ctx_, zmq::socket_type::router);
-    router->set(zmq::sockopt::linger, 0);
-    router->set(zmq::sockopt::rcvhwm, config_.router_rcvhwm);
-    router->set(zmq::sockopt::sndhwm, config_.router_sndhwm);
+    router = zmq::socket_t(*ctx_, zmq::socket_type::router);
+    router.set(zmq::sockopt::linger, 0);
+    router.set(zmq::sockopt::rcvhwm, config_.router_rcvhwm);
+    router.set(zmq::sockopt::sndhwm, config_.router_sndhwm);
     // Oversized messages are refused by the transport (the peer is disconnected).
-    router->set(zmq::sockopt::maxmsgsize,
-                static_cast<std::int64_t>(DecodeLimits::kMaxMessageBytes));
+    router.set(zmq::sockopt::maxmsgsize, static_cast<std::int64_t>(DecodeLimits::kMaxMessageBytes));
     // A client that reconnects with the same routing id takes over the old connection, so its
     // retries keep the same idempotency key.
-    router->set(zmq::sockopt::router_handover, true);
-    router->bind(config_.router_endpoint);
-    bound_router_ = router->get(zmq::sockopt::last_endpoint);
+    router.set(zmq::sockopt::router_handover, true);
+    router.bind(config_.router_endpoint);
+    bound_router_ = router.get(zmq::sockopt::last_endpoint);
 
     if (!config_.pub_endpoint.empty()) {
-      pub.emplace(*ctx_, zmq::socket_type::pub);
-      pub->set(zmq::sockopt::linger, 0);
-      pub->set(zmq::sockopt::sndhwm, config_.pub_sndhwm);
-      if (config_.pub_sndbuf_bytes > 0) pub->set(zmq::sockopt::sndbuf, config_.pub_sndbuf_bytes);
-      pub->bind(config_.pub_endpoint);
-      bound_pub_ = pub->get(zmq::sockopt::last_endpoint);
+      pub = zmq::socket_t(*ctx_, zmq::socket_type::pub);
+      pub.set(zmq::sockopt::linger, 0);
+      pub.set(zmq::sockopt::sndhwm, config_.pub_sndhwm);
+      if (config_.pub_sndbuf_bytes > 0) pub.set(zmq::sockopt::sndbuf, config_.pub_sndbuf_bytes);
+      pub.bind(config_.pub_endpoint);
+      bound_pub_ = pub.get(zmq::sockopt::last_endpoint);
 
       if (config_.publish_rate_hz > 0.0) {
         timer.reset(::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC));
@@ -147,14 +147,14 @@ void ApiServer::run(std::promise<void>& started) noexcept {
     started.set_value();
   } catch (...) {
     started.set_exception(std::current_exception());
-    return;  // optional<socket_t> destructors close the sockets (linger 0)
+    return;  // the socket destructors close whatever was opened (linger 0)
   }
 
   // ---- loop ----
   Bytes reply;
   Bytes state_buf;
   zmq_pollitem_t items[3] = {
-      {router->handle(), 0, ZMQ_POLLIN, 0},
+      {router.handle(), 0, ZMQ_POLLIN, 0},
       {nullptr, wake_fd_, ZMQ_POLLIN, 0},
       {nullptr, timer.get(), ZMQ_POLLIN, 0},
   };
@@ -171,7 +171,7 @@ void ApiServer::run(std::promise<void>& started) noexcept {
       if ((items[0].revents & ZMQ_POLLIN) != 0) {
         for (std::size_t n = 0; n < config_.max_batch; ++n) {
           zmq::message_t identity;
-          if (!router->recv(identity, zmq::recv_flags::dontwait)) break;  // drained
+          if (!router.recv(identity, zmq::recv_flags::dontwait)) break;  // drained
 
           // Frames after the routing id: [payload] (DEALER) or ["", payload] (REQ / DEALER
           // emulating REQ). Anything else is answered with MALFORMED. All frames of a message
@@ -182,7 +182,7 @@ void ApiServer::run(std::promise<void>& started) noexcept {
           bool more = identity.more();
           while (more) {
             zmq::message_t frame;
-            if (!router->recv(frame, zmq::recv_flags::none)) break;
+            if (!router.recv(frame, zmq::recv_flags::none)) break;
             more = frame.more();
             if (nparts < parts.size()) {
               parts[nparts++] = std::move(frame);
@@ -204,12 +204,12 @@ void ApiServer::run(std::promise<void>& started) noexcept {
           }
           const bool echo_delim = nparts >= 1 && parts[0].size() == 0 && (nparts == 2 || extra);
           // ROUTER never blocks on send: an unknown or full peer just loses the reply.
-          (void)router->send(identity, zmq::send_flags::sndmore | zmq::send_flags::dontwait);
+          (void)router.send(identity, zmq::send_flags::sndmore | zmq::send_flags::dontwait);
           if (echo_delim) {
-            (void)router->send(zmq::message_t{},
-                               zmq::send_flags::sndmore | zmq::send_flags::dontwait);
+            (void)router.send(zmq::message_t{},
+                              zmq::send_flags::sndmore | zmq::send_flags::dontwait);
           }
-          (void)router->send(zmq::buffer(reply), zmq::send_flags::dontwait);
+          (void)router.send(zmq::buffer(reply), zmq::send_flags::dontwait);
         }
       }
 
@@ -223,7 +223,7 @@ void ApiServer::run(std::promise<void>& started) noexcept {
         }
         encode_state(state_.snapshot(), state_buf);
         // PUB never blocks: a subscriber whose queue is at its HWM silently misses this message.
-        if (pub->send(zmq::buffer(state_buf), zmq::send_flags::dontwait)) {
+        if (pub.send(zmq::buffer(state_buf), zmq::send_flags::dontwait)) {
           published_.fetch_add(1, kRelaxed);
         }
       }
