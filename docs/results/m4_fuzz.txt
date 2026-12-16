@@ -1,0 +1,35 @@
+# M4 fuzzing run: msgpack decoders (decode_request, decode_reply, decode_state,
+# plus the full RequestHandler path), tests/api/fuzz/fuzz_decode.cpp
+date_utc: 2026-12-16T04:31:07Z  (host clock is known to be ~9 h behind)
+uname -a: Linux 1f6258b834d5 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+compiler: Ubuntu clang version 18.1.3 (1ubuntu1)
+flags: -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all (preset 'fuzz')
+command: /ws/build/rcs-api/fuzz/src/api/rcs_api_fuzz_decode -max_total_time=150 -print_final_stats=1 -dict=tests/api/fuzz/msgpack.dict -max_len=4096 -timeout=10 -rss_limit_mb=2048 -artifact_prefix=/ws/build/rcs-api/fuzz/artifacts/ /ws/build/rcs-api/fuzz/corpus
+wall_clock_seconds: 151
+exit_code: 0  (0 = no crash, leak, timeout or property violation)
+seed_corpus_files: 27
+corpus_files_before: 351  (seeds + corpus kept from earlier runs)
+corpus_files_after: 1283
+crash_artifacts: 0 
+
+## libFuzzer start-up and final lines
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1803373642
+INFO: Loaded 1 modules   (5693 inline 8-bit counters): 5693 [0x62cd1f73c3c0, 0x62cd1f73d9fd), 
+INFO: Loaded 1 PC tables (5693 PCs): 5693 [0x62cd1f73da00,0x62cd1f753dd0), 
+INFO:      351 files found in /ws/build/rcs-api/fuzz/corpus
+INFO: seed corpus: files: 351 min: 1b max: 281b total: 29269b rss: 35Mb
+#717778	DONE   cov: 1784 ft: 3790 corp: 422/44Kb lim: 2947 exec/s: 4753 rss: 419Mb
+Done 717778 runs in 151 second(s)
+stat::number_of_executed_units: 717778
+stat::average_exec_per_sec:     4753
+stat::new_units_added:          1411
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              419
+
+## last progress lines
+#714367	REDUCE cov: 1784 ft: 3790 corp: 422/44Kb lim: 2925 exec/s: 4762 rss: 419Mb L: 98/1599 MS: 3 PersAutoDict-InsertRepeatedBytes-EraseBytes- DE: "\000\000\000\033"-
+#715184	REDUCE cov: 1784 ft: 3790 corp: 422/44Kb lim: 2925 exec/s: 4767 rss: 419Mb L: 178/1599 MS: 2 PersAutoDict-EraseBytes- DE: "\000\000"-
+#715341	REDUCE cov: 1784 ft: 3790 corp: 422/44Kb lim: 2925 exec/s: 4768 rss: 419Mb L: 149/1599 MS: 2 ChangeByte-EraseBytes-
+#715423	REDUCE cov: 1784 ft: 3790 corp: 422/44Kb lim: 2925 exec/s: 4769 rss: 419Mb L: 28/1599 MS: 2 ChangeByte-EraseBytes-
+#717778	DONE   cov: 1784 ft: 3790 corp: 422/44Kb lim: 2947 exec/s: 4753 rss: 419Mb

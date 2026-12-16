@@ -1,0 +1,18 @@
+# M4 stalled-subscriber test (Release build)
+date_utc: 2026-12-16T04:36:32Z  (host clock is known to be ~9 h behind)
+uname -a: Linux ac7da6c2dfa3 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+loadavg: 2.09 4.18 4.97 1/659 129
+scenario: server publishes state at rate_hz to one SUB that never reads for stall_s,
+  while a DEALER client pings every 5 ms. queued_for_stalled_sub = messages that had
+  queued for the stalled SUB (read back afterwards). hwm=0 rows are the control without
+  a high-water mark. rss_growth_kb is the whole test process (server + subscriber).
+gtest_exit_code: 0
+
+STALLED_SUB transport=inproc hwm=16 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=4001 publish_rate=1997.6 ticks_missed=5 queued_for_stalled_sub=31 rss_growth_kb=0 pings=368 ping_p50_ms=0.277 ping_p99_ms=0.504 ping_max_ms=0.914 sanitized=0
+[       OK ] StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (2006 ms)
+STALLED_SUB transport=inproc hwm=0 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=4005 publish_rate=1999.3 ticks_missed=2 queued_for_stalled_sub=4005 rss_growth_kb=1280 pings=367 ping_p50_ms=0.297 ping_p99_ms=0.488 ping_max_ms=0.554 sanitized=0
+[       OK ] StalledSubscriber.InprocControlWithoutHwmQueuesEverything (2009 ms)
+STALLED_SUB transport=tcp hwm=64 kernel_buf=16384 rate_hz=2000 stall_s=3.0 published=5999 publish_rate=1998.1 ticks_missed=6 queued_for_stalled_sub=287 rss_growth_kb=768 pings=521 ping_p50_ms=0.613 ping_p99_ms=0.923 ping_max_ms=1.048 sanitized=0
+[       OK ] StalledSubscriber.TcpQueueAndMemoryStayBounded (3006 ms)
+STALLED_SUB transport=tcp hwm=0 kernel_buf=0 rate_hz=2000 stall_s=3.0 published=5902 publish_rate=1963.6 ticks_missed=110 queued_for_stalled_sub=5902 rss_growth_kb=48896 pings=533 ping_p50_ms=0.417 ping_p99_ms=1.266 ping_max_ms=9.998 sanitized=0
+[       OK ] StalledSubscriber.TcpControlWithoutHwmGrowsWithTime (3032 ms)
