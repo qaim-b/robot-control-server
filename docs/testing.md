@@ -47,7 +47,8 @@ Nothing retries automatically.
 
 ## The timing tests
 
-24 ctest entries in every test preset:
+28 ctest entries in every test preset; 26 when arm-motion-control is not built
+(`RCS_WITH_AMC=OFF`), since the two marked (amc) need it:
 
 | ctest entries | Why |
 |---|---|
@@ -64,6 +65,9 @@ Nothing retries automatically.
 | `MetricsHttp.ScrapesALiveControlLoop` | real loop must advance every 60 ms and stay Idle (no overrun-storm fault) |
 | `integration.rcs_server_metrics` | > 200 loop cycles in 1 s, 0 logger drops |
 | `bench.safety.stop_quick` | the FaultInjection rig: a late heartbeat or an overrun storm fails the trial |
+| `FieldbusLink.ASecondServerIsRefusedWhileTheFirstIsWriting`, `FieldbusLink.ASecondPlantIsRefusedWhileTheFirstIsWriting` (2) | the first writer, a thread writing every 1 ms, must be seen writing within the 50 ms writer check |
+| `PlantRealTime.LinkRunsAndEachSideDetectsTheOtherStopping` (amc) | plant and server on real 1 kHz RtThreads (SCHED_OTHER): > 500 round trips within 30 s, plant brake within 2 s of the server stopping |
+| `bench.fieldbus.faults_quick` (amc) | SIGKILL of the plant (and of the server, except tsan): detection within 3 cycles on the real 1 kHz ControlCycle and plant loops; at most 5 attempts per trial |
 
 `ctest --preset <p> -N -L '^timing$'` prints the current list.
 
