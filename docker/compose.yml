@@ -33,7 +33,7 @@ services:
       rtprio: 99
       memlock: -1
     environment:
-      RCS_SERVER_ARGS: ${RCS_SERVER_ARGS:---version}
+      RCS_SERVER_ARGS: ${RCS_SERVER_ARGS:---duration-s 10 --cpu 2}
     command:
       - bash
       - -c

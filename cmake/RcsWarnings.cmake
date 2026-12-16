@@ -21,11 +21,11 @@ target_compile_options(rcs_warnings INTERFACE
 )
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  # (-Wuseless-cast is left out: it flags casts that are only redundant on LP64, e.g. time_t.)
   target_compile_options(rcs_warnings INTERFACE
     -Wduplicated-cond
     -Wduplicated-branches
     -Wlogical-op
-    -Wuseless-cast
   )
 endif()
 

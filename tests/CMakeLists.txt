@@ -12,3 +12,4 @@ function(rcs_add_test name)
 endfunction()
 
 add_subdirectory(smoke)
+add_subdirectory(rt)

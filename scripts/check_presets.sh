@@ -36,8 +36,10 @@ for p in "${presets[@]}"; do
       bld=ok
       ctest --preset "$p" > "$logdir/$p.test.log" 2>&1
       tst="$(grep -E 'tests passed' "$logdir/$p.test.log" || echo 'ctest FAILED to run')"
-      failed="$(grep -E '^\s+[0-9]+ - ' "$logdir/$p.test.log" | sed 's/^ *//' | tr '\n' ';' || true)"
+      failed="$(grep -E '^\s+[0-9]+ - .*\((Failed|Not Run|Timeout|SEGFAULT|Subprocess aborted|Exception|Child aborted)\)' "$logdir/$p.test.log" | sed 's/^[[:space:]]*//' | tr '\n' ';' || true)"
+      skipped="$(grep -cE '^\s+[0-9]+ - .*\(Skipped\)' "$logdir/$p.test.log" || true)"
       if [ -n "$failed" ]; then tst="$tst; failed: $failed"; fi
+      if [ "${skipped:-0}" != "0" ]; then tst="$tst; skipped: $skipped (allocation-guard death tests; guard is compiled out of Release)"; fi
       if grep -q 'personality(old_personality | ADDR_NO_RANDOMIZE)' "$logdir/$p.test.log"; then
         tst="BLOCKED by environment: TSan runtime could not disable ASLR (vm.mmap_rnd_bits=$(cat /proc/sys/vm/mmap_rnd_bits), personality() denied by seccomp); $tst"
       fi
