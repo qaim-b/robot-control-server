@@ -46,6 +46,9 @@ include(RcsWarnings)
 include(RcsSanitizers)
 
 find_package(Threads REQUIRED)
+find_package(Eigen3 3.4 REQUIRED NO_MODULE)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(HTTPLIB REQUIRED IMPORTED_TARGET cpp-httplib)
 
 # Generated header with version and build configuration.
 if(RCS_ALLOC_GUARD)
