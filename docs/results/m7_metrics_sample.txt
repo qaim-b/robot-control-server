@@ -1,0 +1,172 @@
+# HELP rcs_state 1 for the current safety state, 0 for the others.
+# TYPE rcs_state gauge
+rcs_state{state="Idle"} 0
+rcs_state{state="Planning"} 0
+rcs_state{state="Moving"} 1
+rcs_state{state="Stopping"} 0
+rcs_state{state="Fault"} 0
+rcs_state{state="EStop"} 0
+rcs_state{state="Recovering"} 0
+# HELP rcs_state_code Current safety state as a number: 0 Idle, 1 Planning, 2 Moving, 3 Stopping, 4 Fault, 5 EStop, 6 Recovering.
+# TYPE rcs_state_code gauge
+rcs_state_code 2
+# HELP rcs_state_transitions_total Accepted state-machine transitions.
+# TYPE rcs_state_transitions_total counter
+rcs_state_transitions_total 21
+# HELP rcs_events_rejected_total State-machine events rejected, by reason.
+# TYPE rcs_events_rejected_total counter
+rcs_events_rejected_total{reason="not_allowed"} 0
+rcs_events_rejected_total{reason="guard_failed"} 0
+# HELP rcs_faults_total Faults detected, by cause.
+# TYPE rcs_faults_total counter
+rcs_faults_total{reason="driver_read"} 0
+rcs_faults_total{reason="driver_write"} 0
+rcs_faults_total{reason="overrun_storm"} 0
+# HELP rcs_requests_total Client requests handled by the RT loop.
+# TYPE rcs_requests_total counter
+rcs_requests_total{kind="move"} 6
+rcs_requests_total{kind="stop"} 1
+rcs_requests_total{kind="estop"} 1
+rcs_requests_total{kind="reset"} 1
+# HELP rcs_requests_dropped_total Requests refused because the request ring was full.
+# TYPE rcs_requests_dropped_total counter
+rcs_requests_dropped_total 0
+# HELP rcs_transition_records_dropped_total Transition records dropped because the transition ring was full.
+# TYPE rcs_transition_records_dropped_total counter
+rcs_transition_records_dropped_total 0
+# HELP rcs_heartbeat_losses_total Heartbeat deadlines missed while supervised.
+# TYPE rcs_heartbeat_losses_total counter
+rcs_heartbeat_losses_total 1
+# HELP rcs_driver_errors_total Failed driver operations.
+# TYPE rcs_driver_errors_total counter
+rcs_driver_errors_total{op="read"} 0
+rcs_driver_errors_total{op="write"} 0
+# HELP rcs_stops_total Completed stops (controlled = Stopping, brake = EStop/Fault).
+# TYPE rcs_stops_total counter
+rcs_stops_total{kind="controlled"} 2
+rcs_stops_total{kind="brake"} 1
+# HELP rcs_loop_consecutive_overruns Current run of consecutive RT overruns.
+# TYPE rcs_loop_consecutive_overruns gauge
+rcs_loop_consecutive_overruns 0
+# HELP rcs_tracking_error_rad Largest |q_ref - q| over the joints in the latest cycle.
+# TYPE rcs_tracking_error_rad gauge
+rcs_tracking_error_rad 2.0353837800080044e-05
+# HELP rcs_last_stop_duration_seconds Trigger-to-standstill time of the latest stop.
+# TYPE rcs_last_stop_duration_seconds gauge
+rcs_last_stop_duration_seconds 0.189
+# HELP rcs_last_stop_distance_rad Largest joint travel during the latest stop.
+# TYPE rcs_last_stop_distance_rad gauge
+rcs_last_stop_distance_rad 0.17740073559018765
+# HELP rcs_heartbeat_age_seconds Time since the last client heartbeat (-1 = none yet).
+# TYPE rcs_heartbeat_age_seconds gauge
+rcs_heartbeat_age_seconds 0.00016582
+# HELP rcs_heartbeat_timeout_seconds Heartbeat watchdog timeout.
+# TYPE rcs_heartbeat_timeout_seconds gauge
+rcs_heartbeat_timeout_seconds 0.1
+# HELP rcs_overrun_fault_limit Consecutive RT overruns that trigger a fault (0 = disabled).
+# TYPE rcs_overrun_fault_limit gauge
+rcs_overrun_fault_limit 5
+# HELP rcs_queue_depth Items waiting in an inter-thread queue (approximate, read at scrape time).
+# TYPE rcs_queue_depth gauge
+rcs_queue_depth{queue="requests"} 0
+rcs_queue_depth{queue="transitions"} 0
+rcs_queue_depth{queue="log"} 2
+# HELP rcs_queue_capacity Capacity of an inter-thread queue.
+# TYPE rcs_queue_capacity gauge
+rcs_queue_capacity{queue="requests"} 64
+rcs_queue_capacity{queue="transitions"} 256
+rcs_queue_capacity{queue="log"} 8192
+# HELP rcs_loop_wakeup_latency_seconds RT loop wake-up latency: actual minus scheduled wake-up time (clock_nanosleep TIMER_ABSTIME), after warm-up.
+# TYPE rcs_loop_wakeup_latency_seconds histogram
+rcs_loop_wakeup_latency_seconds_bucket{le="1e-06"} 0
+rcs_loop_wakeup_latency_seconds_bucket{le="2.5e-06"} 0
+rcs_loop_wakeup_latency_seconds_bucket{le="5e-06"} 0
+rcs_loop_wakeup_latency_seconds_bucket{le="1e-05"} 14
+rcs_loop_wakeup_latency_seconds_bucket{le="2.5e-05"} 574
+rcs_loop_wakeup_latency_seconds_bucket{le="5e-05"} 5091
+rcs_loop_wakeup_latency_seconds_bucket{le="1e-04"} 6189
+rcs_loop_wakeup_latency_seconds_bucket{le="0.00025"} 6321
+rcs_loop_wakeup_latency_seconds_bucket{le="5e-04"} 6328
+rcs_loop_wakeup_latency_seconds_bucket{le="0.001"} 6331
+rcs_loop_wakeup_latency_seconds_bucket{le="0.0025"} 6340
+rcs_loop_wakeup_latency_seconds_bucket{le="0.005"} 6340
+rcs_loop_wakeup_latency_seconds_bucket{le="0.01"} 6340
+rcs_loop_wakeup_latency_seconds_bucket{le="0.025"} 6340
+rcs_loop_wakeup_latency_seconds_bucket{le="0.05"} 6340
+rcs_loop_wakeup_latency_seconds_bucket{le="0.1"} 6340
+rcs_loop_wakeup_latency_seconds_bucket{le="+Inf"} 6340
+rcs_loop_wakeup_latency_seconds_sum 0.276881575
+rcs_loop_wakeup_latency_seconds_count 6340
+# HELP rcs_loop_duration_seconds RT loop body duration from wake-up to the end of the cycle, after warm-up.
+# TYPE rcs_loop_duration_seconds histogram
+rcs_loop_duration_seconds_bucket{le="1e-06"} 172
+rcs_loop_duration_seconds_bucket{le="2.5e-06"} 5597
+rcs_loop_duration_seconds_bucket{le="5e-06"} 6301
+rcs_loop_duration_seconds_bucket{le="1e-05"} 6319
+rcs_loop_duration_seconds_bucket{le="2.5e-05"} 6336
+rcs_loop_duration_seconds_bucket{le="5e-05"} 6339
+rcs_loop_duration_seconds_bucket{le="1e-04"} 6339
+rcs_loop_duration_seconds_bucket{le="0.00025"} 6340
+rcs_loop_duration_seconds_bucket{le="5e-04"} 6340
+rcs_loop_duration_seconds_bucket{le="0.001"} 6340
+rcs_loop_duration_seconds_bucket{le="0.0025"} 6340
+rcs_loop_duration_seconds_bucket{le="0.005"} 6340
+rcs_loop_duration_seconds_bucket{le="0.01"} 6340
+rcs_loop_duration_seconds_bucket{le="0.025"} 6340
+rcs_loop_duration_seconds_bucket{le="0.05"} 6340
+rcs_loop_duration_seconds_bucket{le="0.1"} 6340
+rcs_loop_duration_seconds_bucket{le="+Inf"} 6340
+rcs_loop_duration_seconds_sum 0.012365566000000001
+rcs_loop_duration_seconds_count 6340
+# HELP rcs_loop_cycles_total RT loop cycles completed (warm-up included).
+# TYPE rcs_loop_cycles_total counter
+rcs_loop_cycles_total 6440
+# HELP rcs_loop_overruns_total RT loop cycles whose body ended after the next cycle's deadline (warm-up included).
+# TYPE rcs_loop_overruns_total counter
+rcs_loop_overruns_total 9
+# HELP rcs_loop_missed_periods_total Period boundaries the RT loop skipped to get back on schedule after overruns.
+# TYPE rcs_loop_missed_periods_total counter
+rcs_loop_missed_periods_total 12
+# HELP rcs_rt_page_faults_after_warmup Page faults taken by the RT thread since the end of warm-up (-1 before warm-up ends).
+# TYPE rcs_rt_page_faults_after_warmup gauge
+rcs_rt_page_faults_after_warmup{type="minor"} 0
+rcs_rt_page_faults_after_warmup{type="major"} 0
+# HELP rcs_build_info Build of the running server (value is always 1).
+# TYPE rcs_build_info gauge
+rcs_build_info{build_type="Release",compiler="GNU 13.3.0",driver="fake",sanitizers="",version="0.1.0"} 1
+# HELP rcs_log_records_pushed_total Log records the RT thread queued for the logger thread.
+# TYPE rcs_log_records_pushed_total counter
+rcs_log_records_pushed_total 6440
+# HELP rcs_log_records_dropped_total Log records dropped because the log ring was full (the RT thread never waits).
+# TYPE rcs_log_records_dropped_total counter
+rcs_log_records_dropped_total 0
+# HELP rcs_log_records_written_total Log records the logger thread wrote to the file.
+# TYPE rcs_log_records_written_total counter
+rcs_log_records_written_total 6438
+# HELP rcs_log_bytes_written_total Record bytes written to the log file.
+# TYPE rcs_log_bytes_written_total counter
+rcs_log_bytes_written_total 2163168
+# HELP rcs_log_write_errors_total Failed or short log file writes.
+# TYPE rcs_log_write_errors_total counter
+rcs_log_write_errors_total 0
+# HELP rcs_log_batch_write_seconds Time the logger thread spent in one fwrite of a batch.
+# TYPE rcs_log_batch_write_seconds histogram
+rcs_log_batch_write_seconds_bucket{le="1e-06"} 1519
+rcs_log_batch_write_seconds_bucket{le="2.5e-06"} 2546
+rcs_log_batch_write_seconds_bucket{le="5e-06"} 2572
+rcs_log_batch_write_seconds_bucket{le="1e-05"} 2574
+rcs_log_batch_write_seconds_bucket{le="2.5e-05"} 2591
+rcs_log_batch_write_seconds_bucket{le="5e-05"} 2857
+rcs_log_batch_write_seconds_bucket{le="1e-04"} 3056
+rcs_log_batch_write_seconds_bucket{le="0.00025"} 3090
+rcs_log_batch_write_seconds_bucket{le="5e-04"} 3091
+rcs_log_batch_write_seconds_bucket{le="0.001"} 3092
+rcs_log_batch_write_seconds_bucket{le="0.0025"} 3092
+rcs_log_batch_write_seconds_bucket{le="0.005"} 3092
+rcs_log_batch_write_seconds_bucket{le="0.01"} 3092
+rcs_log_batch_write_seconds_bucket{le="0.025"} 3092
+rcs_log_batch_write_seconds_bucket{le="0.05"} 3092
+rcs_log_batch_write_seconds_bucket{le="0.1"} 3092
+rcs_log_batch_write_seconds_bucket{le="+Inf"} 3092
+rcs_log_batch_write_seconds_sum 0.030833060000000002
+rcs_log_batch_write_seconds_count 3092

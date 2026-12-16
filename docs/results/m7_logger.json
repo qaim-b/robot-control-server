@@ -1,0 +1,296 @@
+{
+  "scenarios": [
+    {
+      "benchmark": "rcs_bench_logger",
+      "mode": "drain",
+      "label": "drain_lossless",
+      "environment": {
+        "uname_a": "Linux 991b982ade39 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+        "preempt_rt_kernel": false,
+        "nproc": 8,
+        "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+        "sched_rt_runtime_us": "950000",
+        "timestamp_utc_container_clock": "2026-12-16T05:31:57Z"
+      },
+      "build": {
+        "version": "0.1.0",
+        "build_type": "Release",
+        "compiler": "GNU 13.3.0",
+        "sanitizers": "",
+        "alloc_guard": false
+      },
+      "config": {
+        "record_bytes": 336,
+        "ring_capacity": 8192,
+        "batch_records": 512,
+        "poll_ms": 2,
+        "flush_ms": 200,
+        "rate_hz": 0,
+        "duration_s": 0,
+        "records": 500000,
+        "dir": "/ws/build/robot-control-server/bench_tmp"
+      },
+      "result": {
+        "elapsed_s": 0.241259,
+        "attempts": 500000,
+        "written": 500000,
+        "dropped": 0,
+        "drop_fraction": 0,
+        "full_ring_retries": 446927,
+        "bytes_written": 168000000,
+        "write_errors": 0,
+        "records_per_s": 2072460.0,
+        "mb_per_s": 696.347,
+        "max_depth": 0
+      }
+    },
+    {
+      "benchmark": "rcs_bench_logger",
+      "mode": "burst",
+      "label": "burst_unthrottled",
+      "environment": {
+        "uname_a": "Linux 991b982ade39 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+        "preempt_rt_kernel": false,
+        "nproc": 8,
+        "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+        "sched_rt_runtime_us": "950000",
+        "timestamp_utc_container_clock": "2026-12-16T05:31:57Z"
+      },
+      "build": {
+        "version": "0.1.0",
+        "build_type": "Release",
+        "compiler": "GNU 13.3.0",
+        "sanitizers": "",
+        "alloc_guard": false
+      },
+      "config": {
+        "record_bytes": 336,
+        "ring_capacity": 8192,
+        "batch_records": 512,
+        "poll_ms": 2,
+        "flush_ms": 200,
+        "rate_hz": 0,
+        "duration_s": 0,
+        "records": 200000,
+        "dir": "/ws/build/robot-control-server/bench_tmp"
+      },
+      "result": {
+        "elapsed_s": 0.00636327,
+        "attempts": 200000,
+        "written": 19968,
+        "dropped": 180032,
+        "drop_fraction": 0.90016,
+        "full_ring_retries": 0,
+        "bytes_written": 6709248,
+        "write_errors": 0,
+        "records_per_s": 3138010.0,
+        "mb_per_s": 1054.37,
+        "max_depth": 8192
+      }
+    },
+    {
+      "benchmark": "rcs_bench_logger",
+      "mode": "rate",
+      "label": "rate_1khz_idle",
+      "environment": {
+        "uname_a": "Linux 991b982ade39 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+        "preempt_rt_kernel": false,
+        "nproc": 8,
+        "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+        "sched_rt_runtime_us": "950000",
+        "timestamp_utc_container_clock": "2026-12-16T05:32:27Z"
+      },
+      "build": {
+        "version": "0.1.0",
+        "build_type": "Release",
+        "compiler": "GNU 13.3.0",
+        "sanitizers": "",
+        "alloc_guard": false
+      },
+      "config": {
+        "record_bytes": 336,
+        "ring_capacity": 8192,
+        "batch_records": 512,
+        "poll_ms": 2,
+        "flush_ms": 200,
+        "rate_hz": 1000,
+        "duration_s": 30,
+        "records": 0,
+        "dir": "/ws/build/robot-control-server/bench_tmp"
+      },
+      "result": {
+        "elapsed_s": 30.0557,
+        "attempts": 30000,
+        "written": 30000,
+        "dropped": 0,
+        "drop_fraction": 0,
+        "full_ring_retries": 0,
+        "bytes_written": 10080000,
+        "write_errors": 0,
+        "records_per_s": 998.145,
+        "mb_per_s": 0.335377,
+        "max_depth": 4,
+        "sched_fifo": true,
+        "cycles": 30000,
+        "overruns": 13,
+        "try_log_p50_ns": 287,
+        "try_log_p99_ns": 1183,
+        "try_log_p999_ns": 3327,
+        "try_log_max_ns": 24443
+      }
+    },
+    {
+      "benchmark": "rcs_bench_logger",
+      "mode": "rate",
+      "label": "rate_1khz_disk_cpu_stress",
+      "environment": {
+        "uname_a": "Linux 991b982ade39 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+        "preempt_rt_kernel": false,
+        "nproc": 8,
+        "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+        "sched_rt_runtime_us": "950000",
+        "timestamp_utc_container_clock": "2026-12-16T05:32:59Z"
+      },
+      "build": {
+        "version": "0.1.0",
+        "build_type": "Release",
+        "compiler": "GNU 13.3.0",
+        "sanitizers": "",
+        "alloc_guard": false
+      },
+      "config": {
+        "record_bytes": 336,
+        "ring_capacity": 8192,
+        "batch_records": 512,
+        "poll_ms": 2,
+        "flush_ms": 200,
+        "rate_hz": 1000,
+        "duration_s": 30,
+        "records": 0,
+        "dir": "/ws/build/robot-control-server/bench_tmp"
+      },
+      "result": {
+        "elapsed_s": 30.1472,
+        "attempts": 30000,
+        "written": 30000,
+        "dropped": 0,
+        "drop_fraction": 0,
+        "full_ring_retries": 0,
+        "bytes_written": 10080000,
+        "write_errors": 0,
+        "records_per_s": 995.117,
+        "mb_per_s": 0.334359,
+        "max_depth": 13,
+        "sched_fifo": true,
+        "cycles": 30000,
+        "overruns": 58,
+        "try_log_p50_ns": 303,
+        "try_log_p99_ns": 975,
+        "try_log_p999_ns": 12799,
+        "try_log_max_ns": 181855
+      }
+    },
+    {
+      "benchmark": "rcs_bench_logger",
+      "mode": "rate",
+      "label": "rate_10khz_idle",
+      "environment": {
+        "uname_a": "Linux 991b982ade39 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+        "preempt_rt_kernel": false,
+        "nproc": 8,
+        "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+        "sched_rt_runtime_us": "950000",
+        "timestamp_utc_container_clock": "2026-12-16T05:33:12Z"
+      },
+      "build": {
+        "version": "0.1.0",
+        "build_type": "Release",
+        "compiler": "GNU 13.3.0",
+        "sanitizers": "",
+        "alloc_guard": false
+      },
+      "config": {
+        "record_bytes": 336,
+        "ring_capacity": 8192,
+        "batch_records": 512,
+        "poll_ms": 2,
+        "flush_ms": 200,
+        "rate_hz": 10000,
+        "duration_s": 10,
+        "records": 0,
+        "dir": "/ws/build/robot-control-server/bench_tmp"
+      },
+      "result": {
+        "elapsed_s": 10.1329,
+        "attempts": 100000,
+        "written": 100000,
+        "dropped": 0,
+        "drop_fraction": 0,
+        "full_ring_retries": 0,
+        "bytes_written": 33600000,
+        "write_errors": 0,
+        "records_per_s": 9868.84,
+        "mb_per_s": 3.31593,
+        "max_depth": 296,
+        "sched_fifo": true,
+        "cycles": 100000,
+        "overruns": 926,
+        "try_log_p50_ns": 105,
+        "try_log_p99_ns": 783,
+        "try_log_p999_ns": 2303,
+        "try_log_max_ns": 58648
+      }
+    },
+    {
+      "benchmark": "rcs_bench_logger",
+      "mode": "rate",
+      "label": "rate_1khz_ring64_stress",
+      "environment": {
+        "uname_a": "Linux 991b982ade39 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+        "preempt_rt_kernel": false,
+        "nproc": 8,
+        "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+        "sched_rt_runtime_us": "950000",
+        "timestamp_utc_container_clock": "2026-12-16T05:33:25Z"
+      },
+      "build": {
+        "version": "0.1.0",
+        "build_type": "Release",
+        "compiler": "GNU 13.3.0",
+        "sanitizers": "",
+        "alloc_guard": false
+      },
+      "config": {
+        "record_bytes": 336,
+        "ring_capacity": 64,
+        "batch_records": 512,
+        "poll_ms": 2,
+        "flush_ms": 20,
+        "rate_hz": 1000,
+        "duration_s": 10,
+        "records": 0,
+        "dir": "/ws/build/robot-control-server/bench_tmp"
+      },
+      "result": {
+        "elapsed_s": 10.7092,
+        "attempts": 10000,
+        "written": 10000,
+        "dropped": 0,
+        "drop_fraction": 0,
+        "full_ring_retries": 0,
+        "bytes_written": 3360000,
+        "write_errors": 0,
+        "records_per_s": 933.774,
+        "mb_per_s": 0.313748,
+        "max_depth": 19,
+        "sched_fifo": true,
+        "cycles": 10000,
+        "overruns": 291,
+        "try_log_p50_ns": 271,
+        "try_log_p99_ns": 1055,
+        "try_log_p999_ns": 23551,
+        "try_log_max_ns": 234131
+      }
+    }
+  ]
+}
