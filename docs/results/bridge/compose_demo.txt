@@ -1,0 +1,32 @@
+# The compose demo stack, driven from the Windows host the way the browser reaches it:
+#   docker compose -f docker/compose.yml --profile demo up -d api-demo bridge
+#   python bench/bridge/check_demo_stack.py  (from the Windows host: the raw-socket viewer of
+#     tests/bridge/bridge_e2e.py on ws://localhost:8765 with Origin http://localhost:5173,
+#     through Docker Desktop's port forwarding)
+#   docker compose -f docker/compose.yml --profile demo stop bridge api-demo
+# release preset, RCS_DEMO_TASK_SECONDS=8 (default), host date 2026-12-17
+
+hello: rcs-bridge 0.1 / stub robot (rcs_api_demo) | source bridge | 7 bodies | 12 items | scene data/seed0/bundle.json
+states in ~1 s: 61; last t=1.711 seq=965
+send_job -> {'type': 'ack', 'id': 'c1', 'cmd': 'send_job', 'job': 'J1'}
+status -> {'state': 'moving', 'job': {'id': 'J1', 'item': 'box_07', 'phase': 'Moving', 'progress': None}}
+estop -> {'type': 'ack', 'id': 'c2', 'cmd': 'estop'} in 2.0 ms
+event -> {'type': 'event', 't': 2.730626, 'kind': 'stop', 'label': 'Emergency stop'}
+status -> estop
+reset -> {'type': 'ack', 'id': 'c3', 'cmd': 'reset'} | status -> idle
+metrics: rcs_bridge_viewers 1
+metrics: rcs_bridge_command_latency_seconds_count{cmd="estop"} 1
+metrics: rcs_bridge_commands_total{cmd="estop",result="ack"} 1
+metrics: rcs_bridge_commands_total{cmd="estop",result="error"} 0
+close -> 1000
+
+## after stop (SIGTERM)
+/rcs-bridge-1 exit code 0
+/rcs-api-demo-1 exit code 0
+## rcs_bridge log
+[rcs info] rcs_bridge: rcs-bridge 0.1, API tcp://api-demo:5555, state tcp://api-demo:5556, 12 items, stream 60 Hz
+WS ws://0.0.0.0:8765
+METRICS http://0.0.0.0:9101/metrics
+[rcs info] rcs_bridge: viewer 1 connected from 172.20.0.1:39904 (origin http://localhost:5173)
+[rcs info] rcs_bridge: viewer 1 (172.20.0.1:39904) gone: closed by the viewer (code 1000)
+states_received 855 states_streamed 210 frames_sent 155 frames_dropped 0
