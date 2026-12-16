@@ -31,19 +31,28 @@ else()
 endif()
 option(RCS_ALLOC_GUARD "Abort on heap allocation from real-time threads" ${_rcs_alloc_guard_default})
 
-# arm-motion-control (controller, planner, MuJoCo sim) becomes a dependency in a later
-# milestone (M3 plant, M5 job pipeline). Placeholder only: when wired it will be
-#   - locally: add_subdirectory() of the sibling checkout mounted at /ws/arm-motion-control
-#   - in CI:   FetchContent_Declare(amc GIT_REPOSITORY <url> GIT_TAG <pinned sha>)
-option(RCS_WITH_AMC "Build against arm-motion-control (not wired yet; later milestone)" OFF)
-if(RCS_WITH_AMC)
-  message(FATAL_ERROR
-    "RCS_WITH_AMC=ON is not wired yet: arm-motion-control is added in a later milestone (M3/M5).")
+# arm-motion-control (amc): the MuJoCo plant (M3), later the planner and controller (M5).
+# Fetched with FetchContent from a git repository pinned to a commit (cmake/RcsAmc.cmake).
+# RCS_WITH_AMC defaults to ON when the repository is a local path that exists (the sibling
+# checkout mounted at /ws/arm-motion-control in the dev container), OFF otherwise (CI, until it
+# sets RCS_AMC_GIT_REPOSITORY to the GitHub URL and RCS_WITH_AMC=ON).
+set(RCS_AMC_GIT_REPOSITORY "/ws/arm-motion-control" CACHE STRING
+    "arm-motion-control git repository: local path or URL")
+set(RCS_AMC_GIT_TAG "329c6eef9f5b426f7a6ad29f9e998020380b0fdb" CACHE STRING
+    "arm-motion-control commit to build against (M0+M1: RobotModel, FK/IK, Simulation)")
+if(EXISTS "${RCS_AMC_GIT_REPOSITORY}")
+  set(_rcs_amc_default ON)
+else()
+  set(_rcs_amc_default OFF)
 endif()
+option(RCS_WITH_AMC "Build against arm-motion-control (rcs_plant needs it)" ${_rcs_amc_default})
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(RcsWarnings)
 include(RcsSanitizers)
+if(RCS_WITH_AMC)
+  include(RcsAmc)  # after RcsSanitizers: amc inherits the sanitizer flags
+endif()
 
 find_package(Threads REQUIRED)
 find_package(Eigen3 3.4 REQUIRED NO_MODULE)
