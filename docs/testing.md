@@ -47,8 +47,8 @@ Nothing retries automatically.
 
 ## The timing tests
 
-29 ctest entries in every test preset; 27 when arm-motion-control is not built
-(`RCS_WITH_AMC=OFF`), since the two marked (amc) need it:
+29 ctest entries with arm-motion-control built (`RCS_WITH_AMC=ON`; counted in dev and release);
+without it the two marked (amc) are not registered:
 
 | ctest entries | Why |
 |---|---|
