@@ -12,6 +12,7 @@ if [ ${#presets[@]} -eq 0 ]; then presets=(dev release asan tsan clang-dev); fi
 out=docs/results/preset_check.md
 logdir=/ws/build/robot-control-server/logs
 mkdir -p "$logdir" "$(dirname "$out")"
+export RCS_TSAN_RETRY_LOG="$logdir/tsan_retries.log"  # written by scripts/tsan_launcher.sh
 
 commit="$(git -c safe.directory='*' rev-parse --short HEAD 2>/dev/null || echo unknown)"
 dirty="$(git -c safe.directory='*' status --porcelain 2>/dev/null | grep -qv '^??' && echo ' (+ uncommitted changes)')"
@@ -20,6 +21,7 @@ dirty="$(git -c safe.directory='*' status --porcelain 2>/dev/null | grep -qv '^?
   echo
   echo "- commit: ${commit}${dirty}"
   echo "- kernel: \`$(uname -a)\`"
+  echo "- vm.mmap_rnd_bits: $(cat /proc/sys/vm/mmap_rnd_bits 2>/dev/null || echo unknown)"
   echo "- compilers: $(g++-13 --version | head -1); $(clang++-18 --version | head -1)"
   echo "- RT kernel: $( [ -e /sys/kernel/realtime ] && cat /sys/kernel/realtime || echo no)"
   echo
@@ -34,14 +36,21 @@ for p in "${presets[@]}"; do
     cfg=ok
     if cmake --build --preset "$p" > "$logdir/$p.build.log" 2>&1; then
       bld=ok
+      rm -f "$RCS_TSAN_RETRY_LOG"
       ctest --preset "$p" > "$logdir/$p.test.log" 2>&1
       tst="$(grep -E 'tests passed' "$logdir/$p.test.log" || echo 'ctest FAILED to run')"
       failed="$(grep -E '^\s+[0-9]+ - .*\((Failed|Not Run|Timeout|SEGFAULT|Subprocess aborted|Exception|Child aborted)\)' "$logdir/$p.test.log" | sed 's/^[[:space:]]*//' | tr '\n' ';' || true)"
-      skipped="$(grep -cE '^\s+[0-9]+ - .*\(Skipped\)' "$logdir/$p.test.log" || true)"
+      skipped="$(grep -E '^\s+[0-9]+ - .*\(Skipped\)' "$logdir/$p.test.log" | sed -E 's/^\s+[0-9]+ - ([^ ]+).*/\1/' | tr '\n' ' ' || true)"
       if [ -n "$failed" ]; then tst="$tst; failed: $failed"; fi
-      if [ "${skipped:-0}" != "0" ]; then tst="$tst; skipped: $skipped (allocation-guard death tests; guard is compiled out of Release)"; fi
+      if [ -n "$skipped" ]; then tst="$tst; skipped: ${skipped% }"; fi
+      if [ -s "$RCS_TSAN_RETRY_LOG" ]; then
+        restarts="$(awk '{split($2, a, "="); n += a[2] - 1} END {print n}' "$RCS_TSAN_RETRY_LOG")"
+        procs="$(wc -l < "$RCS_TSAN_RETRY_LOG")"
+        worst="$(awk '{split($2, a, "="); if (a[2] > m) m = a[2]} END {print m}' "$RCS_TSAN_RETRY_LOG")"
+        tst="$tst; TSan start-up failures retried by scripts/tsan_launcher.sh: $restarts restarts over $procs processes (worst: attempt $worst)"
+      fi
       if grep -q 'personality(old_personality | ADDR_NO_RANDOMIZE)' "$logdir/$p.test.log"; then
-        tst="BLOCKED by environment: TSan runtime could not disable ASLR (vm.mmap_rnd_bits=$(cat /proc/sys/vm/mmap_rnd_bits), personality() denied by seccomp); $tst"
+        tst="BLOCKED by environment: TSan runtime could not disable ASLR (personality() denied by seccomp); $tst"
       fi
       grep -q '100% tests passed' "$logdir/$p.test.log" || status=1
     else
@@ -54,6 +63,12 @@ for p in "${presets[@]}"; do
   echo "[$p] configure=$cfg build=$bld tests=$tst"
 done
 
-echo >> "$out"
-echo "Logs: \`$logdir/<preset>.{configure,build,test}.log\` (in the build volume)." >> "$out"
+{
+  echo
+  echo "Skipped tests: \`AllocGuardDeathTest.*\` in release (the allocation guard is compiled out);"
+  echo "\`RtThread.NoPageFaultsAfterWarmup\` in tsan (the TSan runtime's own trace buffers fault in;"
+  echo "see docs/notes/M1-rt-loop.md)."
+  echo
+  echo "Logs: \`$logdir/<preset>.{configure,build,test}.log\` (in the build volume)."
+} >> "$out"
 exit $status

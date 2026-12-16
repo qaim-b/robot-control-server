@@ -136,22 +136,38 @@ TEST(RtThread, CountsOverrunsAndSkipsMissedPeriods) {
   config.max_cycles = 60;
   config.warmup_cycles = 5;
   std::vector<std::int64_t> scheduled(config.max_cycles, 0);
+  std::vector<std::int64_t> body_end(config.max_cycles, 0);
   RtThread rt(config, [&](const CycleInfo& info) {
     scheduled[info.cycle] = info.scheduled_ns;
     if (info.cycle == 20 || info.cycle == 30 || info.cycle == 40) {
       busy_wait_ns(5'000'000);  // 2.5 periods
+      body_end[info.cycle] = rcs::rt::now_ns();
     }
     return CycleResult::kContinue;
   });
   rt.start();
   rt.join();
-  // Each 5 ms body overruns once and skips two period boundaries.
+  // Each 5 ms body overruns once and skips at least two period boundaries.
   EXPECT_GE(rt.stats().overruns.load(), 3U);
   EXPECT_GE(rt.stats().missed_periods.load(), 6U);
-  const std::int64_t step20 = scheduled[21] - scheduled[20];
-  EXPECT_EQ(step20, 3 * config.period.count());  // woke at the next boundary after the overrun
+  // After an overrun the loop must wake at the first period boundary after the body finished:
+  // no burst of back-to-back catch-up cycles. Unpreempted, that is 3 periods (5 ms body, 2 ms
+  // period). The expectation is derived from the measured end of the body rather than fixed at
+  // 3 periods because this test runs SCHED_OTHER: on a loaded machine the busy-wait itself can be
+  // preempted and end later (seen once in a release run, which then correctly skipped to the 5th
+  // boundary). The loop reads the clock just after the callback returns, so a boundary falling in
+  // that gap legitimately gives one period more.
+  const std::int64_t period = config.period.count();
+  for (const std::size_t c : {std::size_t{20}, std::size_t{30}, std::size_t{40}}) {
+    const std::int64_t first_boundary = ((body_end[c] - scheduled[c]) / period + 1) * period;
+    const std::int64_t step = scheduled[c + 1] - scheduled[c];
+    EXPECT_GE(step, 3 * period) << "cycle " << c;
+    EXPECT_TRUE(step == first_boundary || step == first_boundary + period)
+        << "cycle " << c << ": step " << step << " ns, first boundary after the body "
+        << first_boundary << " ns";
+  }
   for (std::size_t i = 1; i < scheduled.size(); ++i) {
-    ASSERT_EQ((scheduled[i] - scheduled[0]) % config.period.count(), 0) << i;
+    ASSERT_EQ((scheduled[i] - scheduled[0]) % period, 0) << i;
   }
 }
 
@@ -227,6 +243,15 @@ TEST(RtThread, RequireRtThrowsInsteadOfFallingBack) {
 
 // Acceptance check: after warm-up the RT thread takes no page faults (getrusage RUSAGE_THREAD).
 TEST(RtThread, NoPageFaultsAfterWarmup) {
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+  // TSan logs every instrumented memory access into per-thread trace buffers that its runtime
+  // maps lazily while the program runs; that alone gave a steady 37 minor faults here. The same
+  // test reports 0 on dev, clang-dev and asan (where mlockall is also a no-op), so the faults
+  // belong to the TSan runtime, not to the RT loop. The race checks still run in other tests.
+  GTEST_SKIP() << "page faults of the TSan runtime's own trace buffers would be counted";
+#endif
+#endif
   RtConfig config = test_config();
   config.warmup_cycles = 200;
   config.max_cycles = 1200;
