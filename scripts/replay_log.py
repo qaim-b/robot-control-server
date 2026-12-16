@@ -341,7 +341,8 @@ def plot(log: RcsLog, out: Path, joints: list[int], start: float | None, end: fl
     ax_t.plot(t, dur_us, color=SERIES[1], lw=0.7, label="cycle duration")
     over = (r["flags"] & log.flag_mask("prev_overrun")) != 0
     if over.any():
-        ax_t.plot(t[over], np.full(over.sum(), 1.0), "|", color=CRITICAL, ms=8,
+        ax_t.plot(t[over], np.full(over.sum(), 3.0 * log.period_ns / 1e3), "|", color=CRITICAL,
+                  ms=8,
                   label=f"overrun ({int(over.sum())})")
     period_us = log.period_ns / 1e3
     ax_t.axhline(period_us, color=INK2, lw=1.0, ls=(0, (6, 4)))
@@ -363,8 +364,8 @@ def plot(log: RcsLog, out: Path, joints: list[int], start: float | None, end: fl
 
     s = summarize(log)
     head = title or f"rcs replay: {log.path.name}"
-    sub = (f"{len(r)} cycles shown of {s['records']}, logger drops {s['logger_drops']}, "
-           f"missed periods {s['missed_periods']}, overruns {s['overruns']}; "
+    sub = (f"{len(r)} of {s['records']} cycles shown. Whole log: logger drops "
+           f"{s['logger_drops']}, missed periods {s['missed_periods']}, overruns {s['overruns']}; "
            f"wake-up p99 {s['wake_latency_us']['p99']:.0f} µs, max "
            f"{s['wake_latency_us']['max']:.0f} µs")
     fig.subplots_adjust(top=0.945)
