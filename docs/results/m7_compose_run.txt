@@ -1,0 +1,94 @@
+ Network rcs-m7_default Creating 
+ Network rcs-m7_default Created 
+ Container rcs-m7-plant-1 Creating 
+ Container rcs-m7-plant-1 Created 
+ Container rcs-m7-server-1 Creating 
+ Container rcs-m7-server-1 Created 
+Attaching to server-1
+ Container rcs-m7-plant-1 Starting 
+ Container rcs-m7-plant-1 Started 
+ Container rcs-m7-plant-1 Waiting 
+ Container rcs-m7-plant-1 Exited 
+ Container rcs-m7-server-1 Starting 
+ Container rcs-m7-server-1 Started 
+server-1  | ninja: no work to do.
+server-1  | rcs_server 0.1.0 (Release, GNU 13.3.0, sanitizers='', alloc_guard=off)
+server-1  | [rcs info] binary log: /ws/build/robot-control-server/logs/rcs_server.rcslog (336-byte records, ring of 8192)
+server-1  | [rcs info] metrics: http://0.0.0.0:9100/metrics
+server-1  | [rcs info] rt[rcs_control]: period 1000000 ns, SCHED_FIFO 80, cpu 2, memory locked, 256 KiB stack prefaulted, alloc guard off
+server-1  | [rcs info] demo: client started (jogs at 60 % of the velocity limits)
+server-1  | [rcs info] demo: jog out and back
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 306
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 306
+server-1  | status cycles=1008 state=Moving wake_p50_us=37.9 wake_p99_us=120.8 wake_max_us=208.7 loop_max_us=198.1 overruns=0 minor_faults=0 log_written=1007 log_dropped=0 scrapes=0
+server-1  | [rcs info] state Moving -> Idle (MotionDone) at cycle 1282
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 1284
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 1284
+server-1  | status cycles=2013 state=Moving wake_p50_us=37.9 wake_p99_us=120.8 wake_max_us=1022.4 loop_max_us=198.1 overruns=1 minor_faults=0 log_written=2012 log_dropped=0 scrapes=0
+server-1  | [rcs info] state Moving -> Idle (MotionDone) at cycle 2261
+server-1  | [rcs info] demo: heartbeat loss mid-motion (client goes silent)
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 2567
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 2567
+server-1  | status cycles=3009 state=Moving wake_p50_us=37.9 wake_p99_us=122.9 wake_max_us=2358.3 loop_max_us=198.1 overruns=7 minor_faults=0 log_written=3008 log_dropped=0 scrapes=0
+server-1  | [rcs info] state Moving -> Stopping (HeartbeatLost) at cycle 3266
+server-1  | [rcs info] state Stopping -> Idle (StopComplete) at cycle 3455
+server-1  | [rcs info] stop #1 (controlled, HeartbeatLost): 189.0 ms, 0.1775 rad max joint travel from 1.885 rad/s
+server-1  | [rcs info] demo: EStop mid-motion, then Reset
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 3761
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 3761
+server-1  | status cycles=3993 state=Moving wake_p50_us=37.9 wake_p99_us=122.9 wake_max_us=2358.3 loop_max_us=198.1 overruns=8 minor_faults=0 log_written=3993 log_dropped=0 scrapes=0
+server-1  | [rcs info] state Moving -> EStop (EStopPressed) at cycle 4377
+server-1  | [rcs info] stop #2 (brake, EStopPressed): 59.0 ms, 0.0470 rad max joint travel from 1.885 rad/s
+server-1  | [rcs info] state EStop -> Recovering (Reset) at cycle 4792
+server-1  | [rcs info] state Recovering -> Idle (RecoveryDone) at cycle 4891
+server-1  | status cycles=4999 state=Idle wake_p50_us=38.9 wake_p99_us=120.8 wake_max_us=2358.3 loop_max_us=198.1 overruns=8 minor_faults=0 log_written=4999 log_dropped=0 scrapes=0
+server-1  | [rcs info] demo: Stop request mid-motion
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 5196
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 5196
+server-1  | [rcs info] state Moving -> Stopping (StopRequested) at cycle 5611
+server-1  | [rcs info] state Stopping -> Idle (StopComplete) at cycle 5800
+server-1  | [rcs info] stop #3 (controlled, StopRequested): 189.0 ms, 0.1774 rad max joint travel from 1.884 rad/s
+server-1  | status cycles=6004 state=Idle wake_p50_us=38.9 wake_p99_us=129.0 wake_max_us=2358.3 loop_max_us=198.1 overruns=9 minor_faults=0 log_written=6004 log_dropped=0 scrapes=0
+server-1  | [rcs info] demo: jog out and back
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 6106
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 6106
+server-1  | status cycles=7010 state=Moving wake_p50_us=38.9 wake_p99_us=131.1 wake_max_us=2358.3 loop_max_us=198.1 overruns=9 minor_faults=0 log_written=7008 log_dropped=0 scrapes=1
+server-1  | [rcs info] state Moving -> Idle (MotionDone) at cycle 7083
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 7087
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 7087
+server-1  | status cycles=7995 state=Moving wake_p50_us=38.9 wake_p99_us=151.6 wake_max_us=2358.3 loop_max_us=198.1 overruns=10 minor_faults=0 log_written=7994 log_dropped=0 scrapes=1
+server-1  | [rcs info] state Moving -> Idle (MotionDone) at cycle 8063
+server-1  | [rcs info] demo: heartbeat loss mid-motion (client goes silent)
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 8371
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 8371
+server-1  | status cycles=9000 state=Moving wake_p50_us=38.9 wake_p99_us=151.6 wake_max_us=2358.3 loop_max_us=198.1 overruns=10 minor_faults=0 log_written=8999 log_dropped=0 scrapes=1
+server-1  | [rcs info] state Moving -> Stopping (HeartbeatLost) at cycle 9078
+server-1  | [rcs info] state Stopping -> Idle (StopComplete) at cycle 9267
+server-1  | [rcs info] stop #4 (controlled, HeartbeatLost): 189.0 ms, 0.1776 rad max joint travel from 1.885 rad/s
+server-1  | [rcs info] demo: EStop mid-motion, then Reset
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 9571
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 9571
+server-1  | status cycles=9979 state=Moving wake_p50_us=38.9 wake_p99_us=184.3 wake_max_us=2407.5 loop_max_us=198.1 overruns=20 minor_faults=0 log_written=9978 log_dropped=0 scrapes=1
+server-1  | [rcs info] state Moving -> EStop (EStopPressed) at cycle 10182
+server-1  | [rcs info] stop #5 (brake, EStopPressed): 59.0 ms, 0.0470 rad max joint travel from 1.885 rad/s
+server-1  | [rcs info] state EStop -> Recovering (Reset) at cycle 10597
+server-1  | [rcs info] state Recovering -> Idle (RecoveryDone) at cycle 10696
+server-1  | status cycles=10985 state=Idle wake_p50_us=38.9 wake_p99_us=172.0 wake_max_us=2407.5 loop_max_us=198.1 overruns=20 minor_faults=0 log_written=10984 log_dropped=0 scrapes=1
+server-1  | [rcs info] demo: Stop request mid-motion
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 11001
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 11001
+server-1  | [rcs info] state Moving -> Stopping (StopRequested) at cycle 11416
+server-1  | [rcs info] state Stopping -> Idle (StopComplete) at cycle 11605
+server-1  | [rcs info] stop #6 (controlled, StopRequested): 189.0 ms, 0.1776 rad max joint travel from 1.885 rad/s
+server-1  | [rcs info] demo: jog out and back
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 11912
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 11912
+server-1  | status cycles=11992 state=Moving wake_p50_us=39.9 wake_p99_us=172.0 wake_max_us=2407.5 loop_max_us=198.1 overruns=20 minor_faults=0 log_written=11991 log_dropped=0 scrapes=1
+server-1  | [rcs info] state Moving -> Idle (MotionDone) at cycle 12889
+server-1  | [rcs info] state Idle -> Planning (MoveRequested) at cycle 12893
+server-1  | [rcs info] state Planning -> Moving (PlanReady) at cycle 12893
+server-1  | status cycles=12997 state=Moving wake_p50_us=39.9 wake_p99_us=167.9 wake_max_us=2407.5 loop_max_us=198.1 overruns=20 minor_faults=0 log_written=12996 log_dropped=0 scrapes=1
+server-1  | [rcs info] state Moving -> Idle (MotionDone) at cycle 13870
+server-1  | [rcs info] demo: client stopped
+server-1  | final cycles=13987 state=Idle wake_p50_us=39.9 wake_p99_us=167.9 wake_max_us=2407.5 loop_max_us=198.1 overruns=20 minor_faults=0 log_written=13987 log_dropped=0 scrapes=1
+server-1 exited with code 0

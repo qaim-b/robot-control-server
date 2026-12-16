@@ -3,7 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
+#include <thread>
 
 #include "rcs/rt/alloc_guard.hpp"
 #include "rcs/rt/clock.hpp"
@@ -174,6 +176,25 @@ TEST(FakeDriver, InjectedReadDelayBusyWaits) {
   const std::int64_t t0 = rcs::rt::now_ns();
   ASSERT_EQ(d.read(s), DriverResult::kOk);
   EXPECT_GE(rcs::rt::now_ns() - t0, 2'000'000);
+}
+
+TEST(FakeDriver, MonotonicClockFollowsRealElapsedTime) {
+  FakeDriverConfig c;
+  c.clock = rcs::driver::PlantClock::kMonotonic;
+  FakeDriver d(c);
+  const JointVector tau{2.0, 2.0, 1.0, 0.1, 0.1, 0.05};  // 1 rad/s^2 on every joint
+  ASSERT_EQ(d.write(torque_command(tau, c.tau_max)), DriverResult::kOk);
+  JointState s;
+  ASSERT_EQ(d.read(s), DriverResult::kOk);  // first read: one 1 ms step
+  const std::int64_t t0 = s.stamp_ns;
+  const double v0 = s.qd[0];
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));  // a "stalled" loop
+  ASSERT_EQ(d.read(s), DriverResult::kOk);
+  const double elapsed = static_cast<double>(s.stamp_ns - t0) * 1e-9;
+  EXPECT_GE(elapsed, 0.030);
+  // The arm kept accelerating for the whole gap, not for one step.
+  EXPECT_NEAR(s.qd[0] - v0, elapsed * 1.0, 1e-9);
+  EXPECT_EQ(s.seq, 2U);
 }
 
 TEST(FakeDriver, ReadAndWriteDoNotAllocate) {

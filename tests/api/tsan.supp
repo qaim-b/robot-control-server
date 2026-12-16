@@ -1,0 +1,10 @@
+# ThreadSanitizer suppressions for the API tests (used only by the tsan preset; wired in
+# src/api/CMakeLists.txt through TSAN_OPTIONS).
+#
+# libzmq comes from the distribution and is not built with -fsanitize=thread. It hands message
+# buffers between threads (our thread -> ZeroMQ I/O thread -> peer thread) through its own
+# lock-free queues and eventfd signalling, which TSan cannot see, so every memcpy/free that libzmq
+# makes on such a buffer would be reported as a race. `called_from_lib` tells TSan to ignore the
+# memory accesses of interceptors (memcpy, free, ...) called from inside libzmq. Accesses made by
+# our own code are still checked, so races in rcs code are still reported.
+called_from_lib:libzmq.so.5

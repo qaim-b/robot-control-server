@@ -10,7 +10,7 @@ set_tests_properties(smoke.rcs_server_version PROPERTIES
   PASS_REGULAR_EXPRESSION "rcs_server ${PROJECT_VERSION}")
 
 # The server runs its RT loop for a moment and exits cleanly.
-add_test(NAME smoke.rcs_server_runs COMMAND rcs_server --duration-s 0.5)
+add_test(NAME smoke.rcs_server_runs COMMAND rcs_server --duration-s 0.5 --metrics-port 0)
 set_tests_properties(smoke.rcs_server_runs PROPERTIES
   LABELS smoke
   RUN_SERIAL TRUE

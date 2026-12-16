@@ -1,0 +1,302 @@
+{
+  "file": "rcs_server.rcslog",
+  "records": 13987,
+  "record_size": 336,
+  "period_ns": 1000000,
+  "first_cycle": 0,
+  "last_cycle": 13986,
+  "span_s": 14.011,
+  "logger_drops": 0,
+  "missed_periods": 25,
+  "overruns": 20,
+  "heartbeat_expired_cycles": 2,
+  "read_errors": 0,
+  "write_errors": 0,
+  "wake_latency_us": {
+    "p50": 39.233,
+    "p99": 166.5111799999999,
+    "p99.9": 1143.8731920000073,
+    "max": 2407.544
+  },
+  "cycle_duration_us": {
+    "p50": 1.527,
+    "p99": 4.488939999999988,
+    "p99.9": 29.595870000000726,
+    "max": 197.907
+  },
+  "meta": {
+    "app": "rcs_server 0.1.0 (Release)",
+    "heartbeat_timeout_ns": "100000000",
+    "overrun_fault_limit": "5",
+    "demo": "1"
+  },
+  "time_in_state_s": {
+    "Idle": 2.886000000000001,
+    "Moving": 9.342000000000002,
+    "Stopping": 0.7560000000000002,
+    "EStop": 0.8300000000000003,
+    "Recovering": 0.19800000000000006
+  },
+  "tracking_error_rad": {
+    "max_moving": 0.0043190116857061145,
+    "p99_moving": 0.0002957204300170352
+  },
+  "transitions": [
+    {
+      "t_s": 0.306,
+      "cycle": 306,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 1.283,
+      "cycle": 1282,
+      "from": "Moving",
+      "to": "Idle",
+      "event": "MotionDone"
+    },
+    {
+      "t_s": 1.285,
+      "cycle": 1284,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 2.262,
+      "cycle": 2261,
+      "from": "Moving",
+      "to": "Idle",
+      "event": "MotionDone"
+    },
+    {
+      "t_s": 2.569,
+      "cycle": 2567,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 3.276,
+      "cycle": 3266,
+      "from": "Moving",
+      "to": "Stopping",
+      "event": "HeartbeatLost"
+    },
+    {
+      "t_s": 3.465,
+      "cycle": 3455,
+      "from": "Stopping",
+      "to": "Idle",
+      "event": "StopComplete"
+    },
+    {
+      "t_s": 3.772,
+      "cycle": 3761,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 4.388,
+      "cycle": 4377,
+      "from": "Moving",
+      "to": "EStop",
+      "event": "EStopPressed"
+    },
+    {
+      "t_s": 4.803,
+      "cycle": 4792,
+      "from": "EStop",
+      "to": "Recovering",
+      "event": "Reset"
+    },
+    {
+      "t_s": 4.902,
+      "cycle": 4891,
+      "from": "Recovering",
+      "to": "Idle",
+      "event": "RecoveryDone"
+    },
+    {
+      "t_s": 5.207,
+      "cycle": 5196,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 5.622,
+      "cycle": 5611,
+      "from": "Moving",
+      "to": "Stopping",
+      "event": "StopRequested"
+    },
+    {
+      "t_s": 5.811,
+      "cycle": 5800,
+      "from": "Stopping",
+      "to": "Idle",
+      "event": "StopComplete"
+    },
+    {
+      "t_s": 6.118,
+      "cycle": 6106,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 7.095,
+      "cycle": 7083,
+      "from": "Moving",
+      "to": "Idle",
+      "event": "MotionDone"
+    },
+    {
+      "t_s": 7.099,
+      "cycle": 7087,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 8.076,
+      "cycle": 8063,
+      "from": "Moving",
+      "to": "Idle",
+      "event": "MotionDone"
+    },
+    {
+      "t_s": 8.384,
+      "cycle": 8371,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 9.091,
+      "cycle": 9078,
+      "from": "Moving",
+      "to": "Stopping",
+      "event": "HeartbeatLost"
+    },
+    {
+      "t_s": 9.28,
+      "cycle": 9267,
+      "from": "Stopping",
+      "to": "Idle",
+      "event": "StopComplete"
+    },
+    {
+      "t_s": 9.587,
+      "cycle": 9571,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 10.207,
+      "cycle": 10182,
+      "from": "Moving",
+      "to": "EStop",
+      "event": "EStopPressed"
+    },
+    {
+      "t_s": 10.622,
+      "cycle": 10597,
+      "from": "EStop",
+      "to": "Recovering",
+      "event": "Reset"
+    },
+    {
+      "t_s": 10.721,
+      "cycle": 10696,
+      "from": "Recovering",
+      "to": "Idle",
+      "event": "RecoveryDone"
+    },
+    {
+      "t_s": 11.026,
+      "cycle": 11001,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 11.441,
+      "cycle": 11416,
+      "from": "Moving",
+      "to": "Stopping",
+      "event": "StopRequested"
+    },
+    {
+      "t_s": 11.63,
+      "cycle": 11605,
+      "from": "Stopping",
+      "to": "Idle",
+      "event": "StopComplete"
+    },
+    {
+      "t_s": 11.937,
+      "cycle": 11912,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 12.914,
+      "cycle": 12889,
+      "from": "Moving",
+      "to": "Idle",
+      "event": "MotionDone"
+    },
+    {
+      "t_s": 12.918,
+      "cycle": 12893,
+      "from": "Idle",
+      "to": "Moving",
+      "event": "PlanReady"
+    },
+    {
+      "t_s": 13.895,
+      "cycle": 13870,
+      "from": "Moving",
+      "to": "Idle",
+      "event": "MotionDone"
+    }
+  ],
+  "stops_done": [
+    {
+      "t_s": 3.465,
+      "cycle": 3455,
+      "state": "Idle"
+    },
+    {
+      "t_s": 4.447,
+      "cycle": 4436,
+      "state": "EStop"
+    },
+    {
+      "t_s": 5.811,
+      "cycle": 5800,
+      "state": "Idle"
+    },
+    {
+      "t_s": 9.28,
+      "cycle": 9267,
+      "state": "Idle"
+    },
+    {
+      "t_s": 10.266,
+      "cycle": 10241,
+      "state": "EStop"
+    },
+    {
+      "t_s": 11.63,
+      "cycle": 11605,
+      "state": "Idle"
+    }
+  ]
+}

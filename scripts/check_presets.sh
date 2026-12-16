@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Configure, build and test every preset; write a summary to docs/results/preset_check.md.
+# Configure, build and test every preset; write a summary to docs/results/preset_check.md (or to
+# $OUT). Tests run with scripts/run_tests.sh: tests without the `timing` label in parallel, then
+# the timing tests serially (docs/testing.md).
 # Run inside the dev container:
 #   scripts/dev.sh "scripts/check_presets.sh"            # all presets
 #   scripts/dev.sh "scripts/check_presets.sh dev asan"   # a subset
@@ -9,10 +11,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 presets=("$@")
 if [ ${#presets[@]} -eq 0 ]; then presets=(dev release asan tsan clang-dev); fi
 
-out=docs/results/preset_check.md
+out=${OUT:-docs/results/preset_check.md}
 logdir=/ws/build/rcs-fieldbus/logs
 mkdir -p "$logdir" "$(dirname "$out")"
 export RCS_TSAN_RETRY_LOG="$logdir/tsan_retries.log"  # written by scripts/tsan_launcher.sh
+
+# The ctest summary line ("NN% tests passed, ...") of step $2 (1 or 2) of scripts/run_tests.sh.
+step_summary() {
+  awk -v s="step $2/2" 'index($0, "=== ") == 1 { on = index($0, s) > 0; next }
+                        on && /tests passed/ { print; exit }' "$1"
+}
 
 commit="$(git -c safe.directory='*' rev-parse --short HEAD 2>/dev/null || echo unknown)"
 dirty="$(git -c safe.directory='*' status --porcelain 2>/dev/null | grep -qv '^??' && echo ' (+ uncommitted changes)')"
@@ -37,8 +45,10 @@ for p in "${presets[@]}"; do
     if cmake --build --preset "$p" > "$logdir/$p.build.log" 2>&1; then
       bld=ok
       rm -f "$RCS_TSAN_RETRY_LOG"
-      ctest --preset "$p" > "$logdir/$p.test.log" 2>&1
-      tst="$(grep -E 'tests passed' "$logdir/$p.test.log" || echo 'ctest FAILED to run')"
+      scripts/run_tests.sh "$p" > "$logdir/$p.test.log" 2>&1 || status=1
+      par="$(step_summary "$logdir/$p.test.log" 1)"
+      ser="$(step_summary "$logdir/$p.test.log" 2)"
+      tst="parallel: ${par:-ctest FAILED to run}; timing (-j1): ${ser:-ctest FAILED to run}"
       failed="$(grep -E '^\s+[0-9]+ - .*\((Failed|Not Run|Timeout|SEGFAULT|Subprocess aborted|Exception|Child aborted)\)' "$logdir/$p.test.log" | sed 's/^[[:space:]]*//' | tr '\n' ';' || true)"
       skipped="$(grep -E '^\s+[0-9]+ - .*\(Skipped\)' "$logdir/$p.test.log" | sed -E 's/^\s+[0-9]+ - ([^ ]+).*/\1/' | tr '\n' ' ' || true)"
       if [ -n "$failed" ]; then tst="$tst; failed: $failed"; fi
@@ -52,7 +62,6 @@ for p in "${presets[@]}"; do
       if grep -q 'personality(old_personality | ADDR_NO_RANDOMIZE)' "$logdir/$p.test.log"; then
         tst="BLOCKED by environment: TSan runtime could not disable ASLR (personality() denied by seccomp); $tst"
       fi
-      grep -q '100% tests passed' "$logdir/$p.test.log" || status=1
     else
       status=1
     fi
@@ -64,6 +73,9 @@ for p in "${presets[@]}"; do
 done
 
 {
+  echo
+  echo "Tests ran with \`scripts/run_tests.sh\`: tests without the \`timing\` label in parallel, then"
+  echo "the \`timing\` tests one at a time (\`-j1\`); see docs/testing.md."
   echo
   echo "Skipped tests: \`AllocGuardDeathTest.*\` in release (the allocation guard is compiled out);"
   echo "\`RtThread.NoPageFaultsAfterWarmup\` in tsan (the TSan runtime's own trace buffers fault in;"

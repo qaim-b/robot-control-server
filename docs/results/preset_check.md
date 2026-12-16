@@ -1,21 +1,74 @@
 # Preset check
 
-- commit: cf7555d (+ uncommitted changes)
-- kernel: `Linux 31dfc8bea0ed 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux`
+- commit: 5dd531e (+ uncommitted changes)
+- kernel: `Linux 2d09c4d3e09a 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux`
 - vm.mmap_rnd_bits: 32
 - compilers: g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0; Ubuntu clang version 18.1.3 (1ubuntu1)
 - RT kernel: no
 
 | preset | configure | build (warnings as errors) | tests |
 |---|---|---|---|
-| dev | ok | ok | 100% tests passed, 0 tests failed out of 59 |
-| release | ok | ok | 100% tests passed, 0 tests failed out of 59; skipped: AllocGuardDeathTest.OperatorNewAborts AllocGuardDeathTest.MallocAborts AllocGuardDeathTest.FreeAborts AllocGuardDeathTest.VectorGrowthAborts AllocGuardDeathTest.AllocationInsideRtLoopAborts |
-| asan | ok | ok | 100% tests passed, 0 tests failed out of 59 |
-| tsan | ok | ok | 100% tests passed, 0 tests failed out of 59; skipped: RtThread.NoPageFaultsAfterWarmup; TSan start-up failures retried by scripts/tsan_launcher.sh: 145 restarts over 45 processes (worst: attempt 21) |
-| clang-dev | ok | ok | 100% tests passed, 0 tests failed out of 59 |
+| dev | ok | ok | 100% tests passed, 0 tests failed out of 245 |
+| release | ok | ok | 100% tests passed, 0 tests failed out of 245; skipped: AllocGuardDeathTest.OperatorNewAborts AllocGuardDeathTest.MallocAborts AllocGuardDeathTest.FreeAborts AllocGuardDeathTest.VectorGrowthAborts AllocGuardDeathTest.AllocationInsideRtLoopAborts |
+| asan | ok | ok | 99% tests passed, 1 tests failed out of 245; failed: 215 - StalledSubscriber.TcpQueueAndMemoryStayBounded (Failed); |
+| tsan | ok | ok | 99% tests passed, 1 tests failed out of 245; failed: 213 - StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (Failed);; skipped: RtThread.NoPageFaultsAfterWarmup |
+| clang-dev | ok | ok | 98% tests passed, 4 tests failed out of 245; failed: 113 - FaultInjection.ResetFromFaultGoesThroughRecoveringToIdle (Failed);213 - StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (Failed);234 - Transports/Server.StateIsPublishedAtTheConfiguredRate/"tcp" (Failed);237 - api_python_client (Failed); |
 
 Skipped tests: `AllocGuardDeathTest.*` in release (the allocation guard is compiled out);
 `RtThread.NoPageFaultsAfterWarmup` in tsan (the TSan runtime's own trace buffers fault in;
 see docs/notes/M1-rt-loop.md).
 
 Logs: `/ws/build/robot-control-server/logs/<preset>.{configure,build,test}.log` (in the build volume).
+
+## Merge verification: api (M4) merged into main (M0-M2, M6, M7)
+
+The table above is the last of several full runs at the merge commit (`5dd531e` before the
+history rewrite; the "uncommitted changes" were only this file and
+`m4_fuzz_merge_smoke.txt`). All runs used the same build trees. Every preset configures and
+builds with warnings as errors in every run. 245 tests = main's 143 + the api branch's 102.
+
+Every preset passed 245/245 in at least one full run. The failures that did occur are all
+timing floors in tests that assume an idle machine. They appeared while other builds were
+compiling in the same 8-vCPU Docker VM (1-min load average 7-12). They are recorded here, not
+retried away:
+
+| run | load (1 min) | dev | release | asan | tsan | clang-dev |
+|---|---|---|---|---|---|---|
+| 1 | ~7 | 245/245 | 244 (MetricsHttp.ScrapesALiveControlLoop) | 245/245 | 245/245 | 244 (Server.StateIsPublishedAtTheConfiguredRate/inproc: 224.99 msg/s, floor > 225) |
+| 2 | - | aborted: Docker Desktop crashed (host disk full) during the run | | | | |
+| 3 | 8.6 -> 7.0 | 244 (StalledSubscriber inproc) | 243 (StalledSubscriber tcp; publish rate tcp 172.7 msg/s) | 244 (StalledSubscriber inproc) | 245/245 | 245/245 |
+| release only | 6.6 | | 245/245 | | | |
+| 4 (table above) | 5.0 -> 8.4 | 245/245 | 245/245 | 244 (StalledSubscriber tcp) | 244 (StalledSubscriber inproc) | 241 (see below) |
+
+What failed, with the measured numbers:
+
+- `StalledSubscriber.*` (api): `published` under the floor (e.g. 2,706-2,888 vs > 3,000 inproc;
+  4,273-4,396 vs > 4,500 tcp), with 1,100-1,600 publish ticks folded, so the API thread was
+  starved of CPU. Once a `ping_max_ms` of 378 ms (limit 250). The property the test exists for
+  held in every run: the queue for the stalled subscriber stayed capped (31 inproc, 255-319 tcp).
+- `Server.StateIsPublishedAtTheConfiguredRate` (api): published 172.7-224.99 msg/s vs > 225,
+  while the kernel timer itself ran at 250.0-250.6 ticks/s (the late ticks were folded, as
+  designed).
+- `MetricsHttp.ScrapesALiveControlLoop` and `FaultInjection.ResetFromFaultGoesThroughRecoveringToIdle`
+  (main, M6/M7, code the merge does not touch): the state was not `Idle` when scraped / did not
+  reach `Idle` within 2 s at 1 kHz under SCHED_OTHER.
+- `api_python_client` (clang-dev, run 4): `test_subscribe_state_streams_increasing_sequences`
+  saw a repeated `sequence` (24 distinct of 25, order kept). `StubRobot::snapshot()` derives
+  `sequence` from wall-clock milliseconds, so two publishes less than 1 ms apart (a late tick
+  followed by an on-time one) carry the same value. This is load-dependent, not a decode error,
+  but it is a real gap in the documented contract (`docs/protocol.md`: the sequence "increases
+  monotonically"); left for M5, see the merge report.
+
+Isolation re-runs (same binaries, `--gtest_repeat`, load 5-12):
+
+| test | result |
+|---|---|
+| `MetricsHttp.ScrapesALiveControlLoop`, release, x20 | 20/20 passed |
+| `StateIsPublishedAtTheConfiguredRate/*`, clang-dev, x5 each transport | 10/10 passed (241-250 msg/s) |
+| `StalledSubscriber` (capped inproc + tcp) + `StateIsPublished/*`, x3, load 12 -> 7.6 | release 12/12, asan 12/12, dev 11/12, clang-dev 10/12 (published 2,619-2,723 vs > 3,000) |
+| `FaultInjection.ResetFromFaultGoesThroughRecoveringToIdle`, clang-dev, x5, load 9.2 | 4/5 passed |
+| `api_python_client`, clang-dev and release, load 9-10 | failed on the first repeat in both (the repeated `sequence` above) |
+
+Fuzz smoke (preset `fuzz`): `bench/api/run_fuzz.sh` with `SECS=30`, see
+`m4_fuzz_merge_smoke.txt`: 192,151 executions in 31 s, 0 crashes, leaks, timeouts or property
+violations. The recorded 150 s run is `m4_fuzz.txt`.

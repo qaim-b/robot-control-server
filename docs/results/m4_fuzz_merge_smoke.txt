@@ -1,0 +1,35 @@
+# M4 fuzzing run: msgpack decoders (decode_request, decode_reply, decode_state,
+# plus the full RequestHandler path), tests/api/fuzz/fuzz_decode.cpp
+date_utc: 2026-12-16T10:24:48Z  (host clock is known to be ~9 h behind)
+uname -a: Linux b117f2654733 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+compiler: Ubuntu clang version 18.1.3 (1ubuntu1)
+flags: -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all (preset 'fuzz')
+command: /ws/build/robot-control-server/fuzz/src/api/rcs_api_fuzz_decode -max_total_time=30 -print_final_stats=1 -dict=tests/api/fuzz/msgpack.dict -max_len=4096 -timeout=10 -rss_limit_mb=2048 -artifact_prefix=/ws/build/robot-control-server/fuzz/artifacts/ /ws/build/robot-control-server/fuzz/corpus
+wall_clock_seconds: 31
+exit_code: 0  (0 = no crash, leak, timeout or property violation)
+seed_corpus_files: 27
+corpus_files_before: 27  (seeds + corpus kept from earlier runs)
+corpus_files_after: 377
+crash_artifacts: 0 
+
+## libFuzzer start-up and final lines
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1276040958
+INFO: Loaded 1 modules   (5693 inline 8-bit counters): 5693 [0x61b67eccd3c0, 0x61b67ecce9fd), 
+INFO: Loaded 1 PC tables (5693 PCs): 5693 [0x61b67eccea00,0x61b67ece4dd0), 
+INFO:       27 files found in /ws/build/robot-control-server/fuzz/corpus
+INFO: seed corpus: files: 27 min: 1b max: 281b total: 1942b rss: 35Mb
+#192151	DONE   cov: 1734 ft: 3557 corp: 362/26Kb lim: 369 exec/s: 6198 rss: 366Mb
+Done 192151 runs in 31 second(s)
+stat::number_of_executed_units: 192151
+stat::average_exec_per_sec:     6198
+stat::new_units_added:          1538
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              366
+
+## last progress lines
+#191009	REDUCE cov: 1733 ft: 3549 corp: 360/26Kb lim: 369 exec/s: 6366 rss: 366Mb L: 101/348 MS: 5 ChangeBit-EraseBytes-CMP-ShuffleBytes-CopyPart- DE: "\310\250\330\217"-
+#191050	NEW    cov: 1733 ft: 3553 corp: 361/26Kb lim: 369 exec/s: 6368 rss: 366Mb L: 233/348 MS: 1 CopyPart-
+#191445	REDUCE cov: 1733 ft: 3553 corp: 361/26Kb lim: 369 exec/s: 6381 rss: 366Mb L: 95/348 MS: 5 CMP-CMP-ChangeByte-ChangeBinInt-EraseBytes- DE: "\000\000\000\000\000\000\000\034"-"\000\000\000\377"-
+#192041	REDUCE cov: 1734 ft: 3557 corp: 362/26Kb lim: 369 exec/s: 6401 rss: 366Mb L: 257/348 MS: 1 ChangeBinInt-
+#192151	DONE   cov: 1734 ft: 3557 corp: 362/26Kb lim: 369 exec/s: 6198 rss: 366Mb
