@@ -10,6 +10,10 @@
 //    rejected until Reset.
 //  - `instant` makes every motion finish immediately (the queue never fills): the load
 //    benchmark uses it to measure the API, not the fake robot.
+//  - Every snapshot() is a new sample, so `sequence` counts them: 1, 2, 3, ... It is a counter,
+//    not a function of the clock, so it strictly increases however close together two calls
+//    are. (An RT-backed source counts control cycles instead and can return the same sequence
+//    twice within one cycle; ApiServer does not publish a repeat, see StatePublisher.)
 //
 // Thread-safe (one mutex): the API thread calls it, tests may inspect it from another thread.
 #pragma once
@@ -71,8 +75,9 @@ class StubRobot final : public CommandSink, public StateSource {
   mutable std::mutex mu_;
   mutable std::deque<Segment> queue_;  // front = executing
   mutable Clock::time_point segment_start_;
-  mutable JointArray segment_from_{};  // q at the start of the front segment
-  mutable JointArray q_hold_{};        // q when idle
+  mutable JointArray segment_from_{};   // q at the start of the front segment
+  mutable JointArray q_hold_{};         // q when idle
+  mutable std::uint64_t sequence_ = 0;  // samples taken by snapshot()
   bool estop_latched_ = false;
   double payload_mass_ = 0.0;
   std::uint64_t next_job_id_ = 1;

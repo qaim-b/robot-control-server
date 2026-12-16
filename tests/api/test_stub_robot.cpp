@@ -71,5 +71,17 @@ TEST(StubRobot, MoveJInterpolatesTowardsTheTarget) {
   EXPECT_GT(end.sequence, start.sequence);
 }
 
+TEST(StubRobot, SequenceCountsSamplesEvenWithinOneMillisecond) {
+  // Back-to-back calls, many per millisecond: a clock-derived sequence would repeat here.
+  StubRobot robot;
+  std::uint64_t last = robot.snapshot().sequence;
+  EXPECT_EQ(last, 1U);
+  for (int i = 0; i < 1000; ++i) {
+    const std::uint64_t seq = robot.snapshot().sequence;
+    ASSERT_EQ(seq, last + 1);
+    last = seq;
+  }
+}
+
 }  // namespace
 }  // namespace rcs::api

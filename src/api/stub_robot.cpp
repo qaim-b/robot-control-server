@@ -152,10 +152,9 @@ RobotStateSnapshot StubRobot::snapshot() const {
   const auto now = Clock::now();
   advance(now);
   RobotStateSnapshot s;
-  // A 1 kHz "control cycle" counter, like the RT thread's.
-  s.sequence = static_cast<std::uint64_t>(
-                   std::chrono::duration_cast<std::chrono::milliseconds>(now - t0_).count()) +
-               1;
+  // One per sample. Not derived from the clock: two calls within the same millisecond (a late
+  // publish tick followed by an on-time one) must still get different sequences.
+  s.sequence = ++sequence_;
   s.timestamp_ns = static_cast<std::uint64_t>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
   if (queue_.empty()) {

@@ -152,7 +152,9 @@ class ClientAgainstDemo(unittest.TestCase):
         time.sleep(0.3)  # ~75 messages published meanwhile; conflate keeps only the newest
         later = next(gen)
         gen.close()
-        self.assertGreater(later.sequence - first.sequence, 200)  # 1 kHz sequence counter
+        self.assertGreater(later.sequence, first.sequence)
+        # A sample taken at least 200 ms after the first, not the next message in the queue.
+        self.assertGreater(later.timestamp_ns - first.timestamp_ns, 200_000_000)
 
 
 @unittest.skipUnless(DEMO, "RCS_API_DEMO not set (run through ctest)")
