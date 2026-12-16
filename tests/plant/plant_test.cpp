@@ -276,12 +276,20 @@ TEST(PlantRealTime, LinkRunsAndEachSideDetectsTheOtherStopping) {
   EXPECT_EQ(driver.link_stats().checksum_errors, 0U);
 
   // The server stops writing (its loop ends; the driver object stays, so no disable message):
-  // the plant must brake on its own.
+  // the plant must brake on its own. Wait for a brake in a cycle that has already received the
+  // server's last command: a brake that a stall put on before that (non-latching) would be
+  // released when the plant reads the last command, so it does not show the timeout.
   server_thread.reset();
+  const std::uint64_t last_command = driver.link_stats().commands_written;
+  auto braked_after_last_command = [&] {
+    const auto f = plant.last_feedback();
+    return f.cmd_heartbeat == last_command && (f.status & rcs::fieldbus::kStatusBraking) != 0;
+  };
   const auto deadline = std::chrono::steady_clock::now() + 2s;
-  while (!plant.stats().braking && std::chrono::steady_clock::now() < deadline) {
+  while (!braked_after_last_command() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(1ms);
   }
+  ASSERT_TRUE(braked_after_last_command());
   ASSERT_TRUE(plant.stats().braking);
   const auto fb = plant.last_feedback();
   EXPECT_TRUE((fb.status & rcs::fieldbus::kStatusServerTimeout) != 0);
