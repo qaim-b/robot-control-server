@@ -13,3 +13,4 @@ endfunction()
 
 add_subdirectory(smoke)
 add_subdirectory(rt)
+add_subdirectory(lockfree)

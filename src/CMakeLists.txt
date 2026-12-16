@@ -15,3 +15,8 @@ add_library(rcs::rt ALIAS rcs_rt)
 target_link_libraries(rcs_rt PUBLIC rcs::common Threads::Threads PRIVATE rcs::warnings)
 target_compile_definitions(rcs_rt PRIVATE
   RCS_ALLOC_GUARD_ENABLED=$<IF:$<BOOL:${RCS_ALLOC_GUARD}>,1,0>)
+
+# rcs_lockfree: header-only SPSC ring and seqlock.
+add_library(rcs_lockfree INTERFACE)
+add_library(rcs::lockfree ALIAS rcs_lockfree)
+target_include_directories(rcs_lockfree INTERFACE "${PROJECT_SOURCE_DIR}/include")
