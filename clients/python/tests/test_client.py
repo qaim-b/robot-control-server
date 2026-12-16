@@ -1,7 +1,11 @@
 """End-to-end tests of the Python client against the real rcs_api_demo server process.
 
-Run by ctest (test `api_python_client`), which sets RCS_API_DEMO to the demo binary:
+Run by ctest, which sets RCS_API_DEMO to the demo binary:
     python3 -m unittest discover -s clients/python/tests -t clients/python
+
+Tests marked @timing depend on wall-clock time. ctest runs them as `api_python_client_timing`
+(label `timing`, run serially; see docs/testing.md) with RCS_PY_TESTS=timing, and all others as
+`api_python_client` with RCS_PY_TESTS=other. Without RCS_PY_TESTS every test runs.
 """
 import math
 import os
@@ -19,6 +23,32 @@ from rcs_client import ErrorCode, RcsClient, RcsError, RcsTimeout, RobotMode
 
 DEMO = os.environ.get("RCS_API_DEMO")
 Q_OK = [0.1, -1.2, 1.4, -0.3, 0.2, 0.0]
+
+
+def timing(test):
+    """Marks a test whose result depends on wall-clock time (a deadline or a time window)."""
+    test.rcs_timing = True
+    return test
+
+
+def load_tests(loader, tests, pattern):
+    """Keeps the @timing tests (RCS_PY_TESTS=timing) or all the others (RCS_PY_TESTS=other)."""
+    select = os.environ.get("RCS_PY_TESTS", "all")
+    if select == "all":
+        return tests
+    if select not in ("timing", "other"):
+        raise ValueError(f"RCS_PY_TESTS must be timing, other or all, not {select!r}")
+    keep = unittest.TestSuite()
+
+    def walk(suite):
+        for t in suite:
+            if isinstance(t, unittest.TestSuite):
+                walk(t)
+            elif getattr(getattr(t, t._testMethodName), "rcs_timing", False) == (select == "timing"):
+                keep.addTest(t)  # same order as before, so class fixtures still run once
+
+    walk(tests)
+    return keep
 
 
 def free_port() -> int:
@@ -146,6 +176,7 @@ class ClientAgainstDemo(unittest.TestCase):
         self.assertEqual(len(set(seqs)), len(seqs))
         self.assertTrue(all(len(s.q) == 6 for s in states))
 
+    @timing  # 300 ms after the first sample, the newest one must be > 200 ms newer
     def test_conflated_subscriber_gets_the_latest_state(self):
         gen = self.c.subscribe_state(conflate=True)
         first = next(gen)
@@ -159,6 +190,7 @@ class ClientAgainstDemo(unittest.TestCase):
 
 @unittest.skipUnless(DEMO, "RCS_API_DEMO not set (run through ctest)")
 class ClientBehaviour(unittest.TestCase):
+    @timing  # the second command must arrive while the 1 s first job still runs
     def test_busy_when_the_queue_is_full(self):
         with DemoServer("--queue", "1") as srv, RcsClient(srv.router, timeout=2.0) as c:
             c.pick_place(0)  # runs for 1 s in the stub

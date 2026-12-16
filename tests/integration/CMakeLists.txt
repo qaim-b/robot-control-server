@@ -16,7 +16,8 @@ add_test(NAME integration.rcs_server_metrics
   COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server_smoke.py
           --server $<TARGET_FILE:rcs_server> --repo ${PROJECT_SOURCE_DIR} --replay
           ${_launcher_args})
+# timing: the loop must advance > 200 cycles in 1 s and the logger must drop nothing.
 set_tests_properties(integration.rcs_server_metrics PROPERTIES
-  LABELS "integration;smoke"
+  LABELS "integration;smoke;timing"
   RUN_SERIAL TRUE
   TIMEOUT 180)

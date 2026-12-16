@@ -88,22 +88,26 @@ if(RCS_BUILD_TESTS AND NOT RCS_API_FUZZ)
       "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=${RCS_API_REPO}/tests/api/tsan.supp")
   endif()
 
+  include("${RCS_API_REPO}/cmake/RcsTesting.cmake")  # rcs_discover_gtests()
+
   set(_t "${RCS_API_REPO}/tests/api")
+  # rcs_api_add_test(<name> [SERIAL] SOURCES <files...> [TIMING <gtest patterns...>])
+  # TIMING: the tests whose result depends on wall-clock time (label `timing`, docs/testing.md).
   function(rcs_api_add_test name)
-    cmake_parse_arguments(ARG "SERIAL" "" "SOURCES" ${ARGN})
+    cmake_parse_arguments(ARG "SERIAL" "" "SOURCES;TIMING" ${ARGN})
     add_executable(${name} ${ARG_SOURCES})
     target_link_libraries(${name} PRIVATE rcs::api rcs::warnings GTest::gtest GTest::gtest_main)
     target_include_directories(${name} PRIVATE "${RCS_API_REPO}/tests/api")
     target_compile_definitions(${name} PRIVATE
       RCS_API_TEST_DATA_DIR="${RCS_API_REPO}/tests/api")
-    set(_props LABELS "api")
+    set(_props)
     if(ARG_SERIAL)
       list(APPEND _props RUN_SERIAL TRUE)
     endif()
     if(_rcs_api_test_env)
       list(APPEND _props ENVIRONMENT "${_rcs_api_test_env}")
     endif()
-    gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+    rcs_discover_gtests(${name} DISCOVERY_TIMEOUT 60 LABELS api TIMING ${ARG_TIMING}
       PROPERTIES ${_props})
   endfunction()
 
@@ -113,20 +117,41 @@ if(RCS_BUILD_TESTS AND NOT RCS_API_FUZZ)
   rcs_api_add_test(rcs_api_logic_test SOURCES
     ${_t}/test_idempotency_cache.cpp ${_t}/test_request_handler.cpp ${_t}/test_stub_robot.cpp
     ${_t}/test_state_publisher.cpp)
+  # timing: publish-rate and publish-count floors, round-trip and stop() latency bounds
+  # (250-500 ms), a retry budget of 1 s racing a 300 ms reply, 500 ms receive timeouts while
+  # draining a 2 kHz stream.
   rcs_api_add_test(rcs_api_server_test SERIAL SOURCES
-    ${_t}/test_server.cpp ${_t}/test_stalled_subscriber.cpp)
+    ${_t}/test_server.cpp ${_t}/test_stalled_subscriber.cpp
+    TIMING
+      */Server.StateIsPublishedAtTheConfiguredRate/*
+      */Server.BusyIsReturnedImmediatelyAndNotCached/*
+      */Server.StopIsPromptEvenWithClientsConnectedAndTraffic/*
+      */Server.ClientRetryAfterALateReplyIsNotExecutedTwice/*
+      ServerLifecycle.RepeatedStartStopNeverHangs
+      StalledSubscriber.*)
 
   if(RCS_API_BUILD_APPS)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_FOUND)
-      add_test(NAME api_python_client
-        COMMAND ${Python3_EXECUTABLE} -m unittest discover -v
-                -s "${RCS_API_REPO}/clients/python/tests" -t "${RCS_API_REPO}/clients/python")
-      set_tests_properties(api_python_client PROPERTIES
-        LABELS "api;python"
-        RUN_SERIAL TRUE
-        TIMEOUT 180
-        ENVIRONMENT "RCS_API_DEMO=$<TARGET_FILE:rcs_api_demo>;PYTHONPATH=${RCS_API_REPO}/clients/python;PYTHONDONTWRITEBYTECODE=1;${_rcs_api_test_env}")
+      # One unittest module, two ctest entries: the tests marked @timing in test_client.py run as
+      # api_python_client_timing (label `timing`), all others as api_python_client.
+      foreach(_sel other timing)
+        if(_sel STREQUAL "timing")
+          set(_name api_python_client_timing)
+          set(_labels "api;python;timing")
+        else()
+          set(_name api_python_client)
+          set(_labels "api;python")
+        endif()
+        add_test(NAME ${_name}
+          COMMAND ${Python3_EXECUTABLE} -m unittest discover -v
+                  -s "${RCS_API_REPO}/clients/python/tests" -t "${RCS_API_REPO}/clients/python")
+        set_tests_properties(${_name} PROPERTIES
+          LABELS "${_labels}"
+          RUN_SERIAL TRUE
+          TIMEOUT 180
+          ENVIRONMENT "RCS_PY_TESTS=${_sel};RCS_API_DEMO=$<TARGET_FILE:rcs_api_demo>;PYTHONPATH=${RCS_API_REPO}/clients/python;PYTHONDONTWRITEBYTECODE=1;${_rcs_api_test_env}")
+      endforeach()
     endif()
   endif()
 endif()
