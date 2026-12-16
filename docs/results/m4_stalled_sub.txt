@@ -1,18 +1,57 @@
 # M4 stalled-subscriber test (Release build)
-date_utc: 2026-12-16T04:36:32Z  (host clock is known to be ~9 h behind)
-uname -a: Linux ac7da6c2dfa3 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
-loadavg: 2.09 4.18 4.97 1/659 129
+date_utc: 2026-12-16T05:02:15Z  (host clock is known to be ~9 h behind)
+uname -a: Linux 6fbe981bfffa 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+loadavg: 1.97 3.96 4.57 2/673 106
 scenario: server publishes state at rate_hz to one SUB that never reads for stall_s,
   while a DEALER client pings every 5 ms. queued_for_stalled_sub = messages that had
   queued for the stalled SUB (read back afterwards). hwm=0 rows are the control without
   a high-water mark. rss_growth_kb is the whole test process (server + subscriber).
+repeats: 5 (gtest_repeat; one STALLED_SUB line per scenario per repeat)
 gtest_exit_code: 0
 
-STALLED_SUB transport=inproc hwm=16 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=4001 publish_rate=1997.6 ticks_missed=5 queued_for_stalled_sub=31 rss_growth_kb=0 pings=368 ping_p50_ms=0.277 ping_p99_ms=0.504 ping_max_ms=0.914 sanitized=0
-[       OK ] StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (2006 ms)
-STALLED_SUB transport=inproc hwm=0 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=4005 publish_rate=1999.3 ticks_missed=2 queued_for_stalled_sub=4005 rss_growth_kb=1280 pings=367 ping_p50_ms=0.297 ping_p99_ms=0.488 ping_max_ms=0.554 sanitized=0
+STALLED_SUB transport=inproc hwm=16 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=3890 publish_rate=1944.9 ticks_missed=110 queued_for_stalled_sub=31 rss_growth_kb=0 pings=367 ping_p50_ms=0.188 ping_p99_ms=1.092 ping_max_ms=10.845 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (2003 ms)
+STALLED_SUB transport=inproc hwm=0 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=3994 publish_rate=1995.7 ticks_missed=8 queued_for_stalled_sub=3994 rss_growth_kb=1280 pings=370 ping_p50_ms=0.248 ping_p99_ms=0.517 ping_max_ms=0.536 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocControlWithoutHwmQueuesEverything (2010 ms)
+STALLED_SUB transport=tcp hwm=64 kernel_buf=16384 rate_hz=2000 stall_s=3.0 published=5998 publish_rate=1997.4 ticks_missed=8 queued_for_stalled_sub=255 rss_growth_kb=512 pings=532 ping_p50_ms=0.489 ping_p99_ms=0.849 ping_max_ms=1.382 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpQueueAndMemoryStayBounded (3009 ms)
+STALLED_SUB transport=tcp hwm=0 kernel_buf=0 rate_hz=2000 stall_s=3.0 published=5984 publish_rate=1992.4 ticks_missed=23 queued_for_stalled_sub=5984 rss_growth_kb=50176 pings=537 ping_p50_ms=0.409 ping_p99_ms=0.835 ping_max_ms=5.613 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpControlWithoutHwmGrowsWithTime (3025 ms)
+STALLED_SUB transport=inproc hwm=16 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=4003 publish_rate=1996.1 ticks_missed=8 queued_for_stalled_sub=31 rss_growth_kb=0 pings=374 ping_p50_ms=0.199 ping_p99_ms=0.451 ping_max_ms=0.569 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (2008 ms)
+STALLED_SUB transport=inproc hwm=0 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=4000 publish_rate=1996.9 ticks_missed=6 queued_for_stalled_sub=4000 rss_growth_kb=1280 pings=371 ping_p50_ms=0.232 ping_p99_ms=0.481 ping_max_ms=0.559 state_msg_bytes=265 sanitized=0
 [       OK ] StalledSubscriber.InprocControlWithoutHwmQueuesEverything (2009 ms)
-STALLED_SUB transport=tcp hwm=64 kernel_buf=16384 rate_hz=2000 stall_s=3.0 published=5999 publish_rate=1998.1 ticks_missed=6 queued_for_stalled_sub=287 rss_growth_kb=768 pings=521 ping_p50_ms=0.613 ping_p99_ms=0.923 ping_max_ms=1.048 sanitized=0
+STALLED_SUB transport=tcp hwm=64 kernel_buf=16384 rate_hz=2000 stall_s=3.0 published=5989 publish_rate=1995.0 ticks_missed=15 queued_for_stalled_sub=287 rss_growth_kb=512 pings=531 ping_p50_ms=0.488 ping_p99_ms=0.956 ping_max_ms=1.359 state_msg_bytes=269 sanitized=0
 [       OK ] StalledSubscriber.TcpQueueAndMemoryStayBounded (3006 ms)
-STALLED_SUB transport=tcp hwm=0 kernel_buf=0 rate_hz=2000 stall_s=3.0 published=5902 publish_rate=1963.6 ticks_missed=110 queued_for_stalled_sub=5902 rss_growth_kb=48896 pings=533 ping_p50_ms=0.417 ping_p99_ms=1.266 ping_max_ms=9.998 sanitized=0
-[       OK ] StalledSubscriber.TcpControlWithoutHwmGrowsWithTime (3032 ms)
+STALLED_SUB transport=tcp hwm=0 kernel_buf=0 rate_hz=2000 stall_s=3.0 published=5989 publish_rate=1993.7 ticks_missed=19 queued_for_stalled_sub=5989 rss_growth_kb=49920 pings=539 ping_p50_ms=0.395 ping_p99_ms=0.891 ping_max_ms=2.502 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpControlWithoutHwmGrowsWithTime (3026 ms)
+STALLED_SUB transport=inproc hwm=16 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=3992 publish_rate=1992.3 ticks_missed=16 queued_for_stalled_sub=31 rss_growth_kb=0 pings=373 ping_p50_ms=0.205 ping_p99_ms=0.437 ping_max_ms=1.339 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (2007 ms)
+STALLED_SUB transport=inproc hwm=0 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=3993 publish_rate=1994.7 ticks_missed=10 queued_for_stalled_sub=3993 rss_growth_kb=1024 pings=374 ping_p50_ms=0.202 ping_p99_ms=0.469 ping_max_ms=0.640 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocControlWithoutHwmQueuesEverything (2012 ms)
+STALLED_SUB transport=tcp hwm=64 kernel_buf=16384 rate_hz=2000 stall_s=3.0 published=5993 publish_rate=1996.6 ticks_missed=11 queued_for_stalled_sub=287 rss_growth_kb=512 pings=527 ping_p50_ms=0.523 ping_p99_ms=0.983 ping_max_ms=1.370 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpQueueAndMemoryStayBounded (3007 ms)
+STALLED_SUB transport=tcp hwm=0 kernel_buf=0 rate_hz=2000 stall_s=3.0 published=5992 publish_rate=1994.2 ticks_missed=17 queued_for_stalled_sub=5992 rss_growth_kb=49664 pings=540 ping_p50_ms=0.391 ping_p99_ms=0.934 ping_max_ms=2.923 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpControlWithoutHwmGrowsWithTime (3021 ms)
+STALLED_SUB transport=inproc hwm=16 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=3987 publish_rate=1988.2 ticks_missed=24 queued_for_stalled_sub=31 rss_growth_kb=0 pings=375 ping_p50_ms=0.179 ping_p99_ms=0.658 ping_max_ms=1.265 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (2012 ms)
+STALLED_SUB transport=inproc hwm=0 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=3999 publish_rate=1998.6 ticks_missed=3 queued_for_stalled_sub=3999 rss_growth_kb=1024 pings=376 ping_p50_ms=0.180 ping_p99_ms=0.348 ping_max_ms=0.601 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocControlWithoutHwmQueuesEverything (2008 ms)
+STALLED_SUB transport=tcp hwm=64 kernel_buf=16384 rate_hz=2000 stall_s=3.0 published=5981 publish_rate=1990.3 ticks_missed=29 queued_for_stalled_sub=287 rss_growth_kb=512 pings=542 ping_p50_ms=0.385 ping_p99_ms=0.900 ping_max_ms=1.293 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpQueueAndMemoryStayBounded (3009 ms)
+STALLED_SUB transport=tcp hwm=0 kernel_buf=0 rate_hz=2000 stall_s=3.0 published=5647 publish_rate=1879.6 ticks_missed=362 queued_for_stalled_sub=5647 rss_growth_kb=46080 pings=513 ping_p50_ms=0.342 ping_p99_ms=5.158 ping_max_ms=16.870 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpControlWithoutHwmGrowsWithTime (3042 ms)
+STALLED_SUB transport=inproc hwm=16 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=3909 publish_rate=1952.3 ticks_missed=95 queued_for_stalled_sub=31 rss_growth_kb=0 pings=371 ping_p50_ms=0.187 ping_p99_ms=0.551 ping_max_ms=3.022 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (2007 ms)
+STALLED_SUB transport=inproc hwm=0 kernel_buf=0 rate_hz=2000 stall_s=2.0 published=4002 publish_rate=1996.6 ticks_missed=7 queued_for_stalled_sub=4002 rss_growth_kb=1152 pings=371 ping_p50_ms=0.243 ping_p99_ms=0.530 ping_max_ms=0.681 state_msg_bytes=265 sanitized=0
+[       OK ] StalledSubscriber.InprocControlWithoutHwmQueuesEverything (2012 ms)
+STALLED_SUB transport=tcp hwm=64 kernel_buf=16384 rate_hz=2000 stall_s=3.0 published=6003 publish_rate=1999.1 ticks_missed=3 queued_for_stalled_sub=287 rss_growth_kb=512 pings=532 ping_p50_ms=0.479 ping_p99_ms=0.826 ping_max_ms=1.105 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpQueueAndMemoryStayBounded (3012 ms)
+STALLED_SUB transport=tcp hwm=0 kernel_buf=0 rate_hz=2000 stall_s=3.0 published=5992 publish_rate=1995.1 ticks_missed=15 queued_for_stalled_sub=5992 rss_growth_kb=49792 pings=542 ping_p50_ms=0.377 ping_p99_ms=0.704 ping_max_ms=0.855 state_msg_bytes=269 sanitized=0
+[       OK ] StalledSubscriber.TcpControlWithoutHwmGrowsWithTime (3028 ms)
+
+## per scenario over the repeats: min..max
+transport=inproc hwm=16 kernel_buf=0 runs=5 published=3890..4003 publish_rate=1944.9..1996.1 ticks_missed=8..110 queued_for_stalled_sub=31..31 rss_growth_kb=0..0 ping_p50_ms=0.179..0.205 ping_p99_ms=0.437..1.092 ping_max_ms=0.569..10.845 state_msg_bytes=265..265
+transport=inproc hwm=0 kernel_buf=0 runs=5 published=3993..4002 publish_rate=1994.7..1998.6 ticks_missed=3..10 queued_for_stalled_sub=3993..4002 rss_growth_kb=1024..1280 ping_p50_ms=0.180..0.248 ping_p99_ms=0.348..0.530 ping_max_ms=0.536..0.681 state_msg_bytes=265..265
+transport=tcp hwm=64 kernel_buf=16384 runs=5 published=5981..6003 publish_rate=1990.3..1999.1 ticks_missed=3..29 queued_for_stalled_sub=255..287 rss_growth_kb=512..512 ping_p50_ms=0.385..0.523 ping_p99_ms=0.826..0.983 ping_max_ms=1.105..1.382 state_msg_bytes=269..269
+transport=tcp hwm=0 kernel_buf=0 runs=5 published=5647..5992 publish_rate=1879.6..1995.1 ticks_missed=15..362 queued_for_stalled_sub=5647..5992 rss_growth_kb=46080..50176 ping_p50_ms=0.342..0.409 ping_p99_ms=0.704..5.158 ping_max_ms=0.855..16.870 state_msg_bytes=269..269
