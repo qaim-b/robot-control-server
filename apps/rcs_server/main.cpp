@@ -327,7 +327,14 @@ int run(const Options& o) {
       .set(1.0);
   if (logger) {
     logger->register_metrics(registry);
-    logger->start(o.log_file, rcs::control::log_metadata());
+    // The enum names plus the run's settings, so replay_log.py can draw the limits.
+    std::string metadata = rcs::control::log_metadata();
+    metadata += "app=rcs_server " + std::string(rcs::build_info::kVersion) + " (" +
+                rcs::build_info::kBuildType + ")\n";
+    metadata += "heartbeat_timeout_ns=" + std::to_string(control.heartbeat_timeout_ns) + "\n";
+    metadata += "overrun_fault_limit=" + std::to_string(control.overrun_fault_limit) + "\n";
+    metadata += "demo=" + std::string(o.demo ? "1" : "0") + "\n";
+    logger->start(o.log_file, metadata);
     rcs::log::info("binary log: %s (%zu-byte records, ring of %zu)", o.log_file.c_str(),
                    sizeof(rcs::obs::LogRecord), logger->capacity());
   }
