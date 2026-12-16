@@ -51,7 +51,8 @@ for p in $PRESETS; do
   grep -E 'tests passed|Total Test time' "$dir/m4_ctest.log" >> "$OUT"
   grep -E '\((Failed|Timeout|SEGFAULT|Subprocess aborted|Child aborted)\)' "$dir/m4_ctest.log" \
     >> "$OUT"
-  grep -E 'api_python_client .*(Passed|Failed)' "$dir/m4_ctest.log" | sed 's/^ *//' >> "$OUT"
+  grep -E 'api_python_client .*(Passed|Failed)' "$dir/m4_ctest.log" \
+    | sed -E 's/^ *//; s/ \.{3,} +/ /' >> "$OUT"
   if [[ $p == tsan ]]; then
     echo "tsan_race_reports: $(grep -c 'WARNING: ThreadSanitizer' "$dir/m4_ctest.log")" >> "$OUT"
     launches=0

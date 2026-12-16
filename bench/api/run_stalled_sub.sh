@@ -49,7 +49,7 @@ header() {
   echo "  client, each timed from send to reply. StateIsPublished: 1 s of a 250 Hz PUB stream."
   echo "gtest_exit_code: $rc2"
   echo
-  grep -E 'RUN \]|BUSY round trip|published [0-9.]+ msg/s|OK \]|FAILED' "$log2"
+  grep -E 'RUN +\]|BUSY round trip|published [0-9.]+ msg/s|OK \]|FAILED' "$log2"
 } > "$OUT2"
 cat "$OUT" "$OUT2"
 rm -f "$log" "$log2"

@@ -16,6 +16,7 @@
 
 #include "fakes.hpp"
 #include "rcs/api/client.hpp"
+#include "rcs/api/codec.hpp"
 #include "rcs/api/server.hpp"
 
 namespace rcs::api {
@@ -107,6 +108,8 @@ Outcome run(const std::string& transport, int hwm, int kernel_buf, double rate_h
     ++o.received_after_stall;
   }
   server.stop();
+  // Size of one state message as the server encodes it (sequence and timestamp of this run).
+  const std::size_t msg_bytes = encode_state(state.snapshot()).size();
 
   std::sort(ping_ms.begin(), ping_ms.end());
   o.pings = ping_ms.size();
@@ -116,12 +119,12 @@ Outcome run(const std::string& transport, int hwm, int kernel_buf, double rate_h
   std::printf(
       "STALLED_SUB transport=%s hwm=%d kernel_buf=%d rate_hz=%.0f stall_s=%.1f published=%llu "
       "publish_rate=%.1f ticks_missed=%llu queued_for_stalled_sub=%llu rss_growth_kb=%ld pings=%zu "
-      "ping_p50_ms=%.3f ping_p99_ms=%.3f ping_max_ms=%.3f sanitized=%d\n",
+      "ping_p50_ms=%.3f ping_p99_ms=%.3f ping_max_ms=%.3f state_msg_bytes=%zu sanitized=%d\n",
       transport.c_str(), hwm, kernel_buf, rate_hz, secs,
       static_cast<unsigned long long>(o.published), o.publish_rate,
       static_cast<unsigned long long>(o.ticks_missed),
       static_cast<unsigned long long>(o.received_after_stall), o.rss_growth_kb, o.pings,
-      o.ping_p50_ms, o.ping_p99_ms, o.ping_max_ms, RCS_SANITIZED);
+      o.ping_p50_ms, o.ping_p99_ms, o.ping_max_ms, msg_bytes, RCS_SANITIZED);
   return o;
 }
 
