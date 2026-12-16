@@ -38,7 +38,9 @@ is in `src/api/` (`codec.cpp` is the authoritative encoder/decoder), and the cli
 
 - Every message is one msgpack **map with string keys**. Strings are UTF-8 (msgpack `str`).
 - Numbers: any field documented as `float` also accepts msgpack integers, so `0` and `1` from
-  Python are fine. `uint` fields need a non-negative msgpack integer.
+  Python are fine. `uint` fields need a non-negative msgpack integer. In the other direction the
+  server and the C++ client always write a `float` as msgpack float64 (`0xcb`), even when the
+  value is integral, so a reader sees exactly one wire type per field.
 - Unknown keys are ignored, so newer clients can send optional fields to older servers. If a key
   appears twice, the request is `MALFORMED`.
 - Joint vectors are arrays of exactly 6 floats, in radians (or rad/s, or N·m). Joint order is
