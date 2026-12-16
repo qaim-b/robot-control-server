@@ -1,0 +1,40 @@
+# M3 benchmarks: shared-memory channel stress (threads / processes), the 60 s round-trip latency
+# run, and the SIGKILL fault tests. Long runs: bench/fieldbus/run_m3.sh (writes docs/results/m3_*).
+add_executable(rcs_fieldbus_stress stress_main.cpp)
+target_link_libraries(rcs_fieldbus_stress PRIVATE rcs_bench_common rcs::fieldbus rcs::rt
+                                                  rcs::warnings)
+
+add_executable(rcs_fieldbus_rtt rtt_main.cpp)
+target_link_libraries(rcs_fieldbus_rtt PRIVATE rcs_bench_common rcs::fieldbus rcs::rt
+                                               rcs::warnings)
+
+if(RCS_WITH_AMC)
+  add_executable(rcs_fieldbus_faults faults_main.cpp)
+  target_link_libraries(rcs_fieldbus_faults PRIVATE rcs_bench_common rcs::fieldbus rcs::control
+                                                    rcs::obs rcs::rt rcs::warnings)
+  # The plant binary the fault tests spawn must be up to date.
+  add_dependencies(rcs_fieldbus_faults rcs_plant)
+endif()
+
+if(RCS_BUILD_TESTS)
+  add_test(NAME bench.fieldbus.stress_threads_quick
+    COMMAND rcs_fieldbus_stress --mode threads --messages 200000 --readers 2
+            --out "${CMAKE_CURRENT_BINARY_DIR}/stress_threads_quick.json")
+  add_test(NAME bench.fieldbus.stress_processes_quick
+    COMMAND rcs_fieldbus_stress --mode processes --messages 200000 --readers 2
+            --out "${CMAKE_CURRENT_BINARY_DIR}/stress_processes_quick.json")
+  set(_fieldbus_quick bench.fieldbus.stress_threads_quick bench.fieldbus.stress_processes_quick)
+  if(RCS_WITH_AMC)
+    add_test(NAME bench.fieldbus.faults_quick
+      COMMAND rcs_fieldbus_faults --plant-bin "$<TARGET_FILE:rcs_plant>" --trials 1 --boxes 0
+              --out "${CMAKE_CURRENT_BINARY_DIR}/faults_quick.json")
+    list(APPEND _fieldbus_quick bench.fieldbus.faults_quick)
+    if(RCS_SANITIZE MATCHES "thread")
+      set_tests_properties(bench.fieldbus.faults_quick PROPERTIES ENVIRONMENT
+        "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=${PROJECT_SOURCE_DIR}/tests/plant/tsan.supp")
+    endif()
+  endif()
+  set_tests_properties(${_fieldbus_quick} PROPERTIES
+    LABELS "bench;quick;fieldbus"
+    RUN_SERIAL TRUE)
+endif()

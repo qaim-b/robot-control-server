@@ -6,3 +6,4 @@ target_link_libraries(rcs_bench_common INTERFACE rcs::rt)
 
 add_subdirectory(jitter)
 add_subdirectory(lockfree)
+add_subdirectory(fieldbus)

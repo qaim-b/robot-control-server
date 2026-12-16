@@ -28,7 +28,8 @@
 //      writer that died with an odd sequence.
 //
 // One writer per channel at a time. Concurrent writers are a protocol violation that this
-// structure cannot detect; fieldbus::claim_writer() checks for a live writer before attaching.
+// structure cannot detect; ShmDriver and PlantLink refuse to attach while another writer of their
+// channel is alive (command_writer_alive / feedback_writer_alive in shared_memory.hpp).
 #pragma once
 
 #include <array>
