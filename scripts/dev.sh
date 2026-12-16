@@ -22,6 +22,9 @@ for repo in arm-motion-control robot-control-server; do
   fi
 done
 
+# always mount this checkout itself (worktrees have other folder names)
+case " ${mounts[*]} " in *":/ws/$name "*) ;; *) mounts+=(-v "$(winpath "$here"):/ws/$name") ;; esac
+
 tty=()
 if [ -t 0 ] && [ -t 1 ]; then tty=(-t); fi
 
