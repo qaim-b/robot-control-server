@@ -42,7 +42,7 @@ services:
       - >-
         cmake --preset release >/dev/null &&
         cmake --build --preset release --target rcs_plant &&
-        exec /ws/build/rcs-fieldbus/release/apps/rcs_plant/rcs_plant $${RCS_PLANT_ARGS}
+        exec /ws/build/robot-control-server/release/apps/rcs_plant/rcs_plant $${RCS_PLANT_ARGS}
     healthcheck:
       test: ["CMD", "test", "-e", "/dev/shm/rcs_fieldbus"]
       interval: 2s
@@ -76,7 +76,7 @@ services:
         cmake --preset release >/dev/null &&
         cmake --build --preset release --target rcs_server &&
         mkdir -p /ws/build/robot-control-server/logs &&
-        exec /ws/build/rcs-fieldbus/release/apps/rcs_server/rcs_server
+        exec /ws/build/robot-control-server/release/apps/rcs_server/rcs_server
         --config docker/rcs_server.conf $${RCS_SERVER_ARGS}
 
   client:

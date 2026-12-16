@@ -7,7 +7,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-work=/ws/build/rcs-fieldbus/negative_control
+work=/ws/build/robot-control-server/negative_control
 out=docs/results/lockfree/tsan_negative_control.txt
 rm -rf "$work"
 mkdir -p "$work/include/rcs/lockfree" "$(dirname "$out")"

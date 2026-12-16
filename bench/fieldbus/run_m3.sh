@@ -12,7 +12,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 duration="${1:-60}"
 trials="${2:-20}"
-build_root="${RCS_BUILD_ROOT:-/ws/build/rcs-fieldbus}"
+build_root="${RCS_BUILD_ROOT:-/ws/build/robot-control-server}"
 release="$build_root/release"
 tsan="$build_root/tsan"
 server_cpu="${SERVER_CPU:-2}"

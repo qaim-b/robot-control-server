@@ -11,7 +11,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 preset="${1:-tsan}"
 ops="${2:-100000000}"
 out="docs/results/lockfree"
-bin="/ws/build/rcs-fieldbus/${preset}/bench/lockfree/rcs_stress_lockfree"
+bin="/ws/build/robot-control-server/${preset}/bench/lockfree/rcs_stress_lockfree"
 mkdir -p "$out"
 
 launcher=()
