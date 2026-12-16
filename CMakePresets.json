@@ -68,8 +68,8 @@
     },
     {
       "name": "fuzz",
-      "displayName": "clang 18 + libFuzzer + ASan/UBSan (msgpack decoder fuzz target)",
-      "description": "Builds only rcs_api_fuzz_decode (see bench/api/run_fuzz.sh). Tests and benchmarks are off.",
+      "displayName": "clang 18 + libFuzzer + ASan/UBSan (msgpack decoder and WebSocket fuzz targets)",
+      "description": "Builds only rcs_api_fuzz_decode and rcs_bridge_fuzz_ws (see bench/api/run_fuzz.sh, bench/bridge/run_fuzz.sh). Tests and benchmarks are off.",
       "inherits": "clang",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
@@ -86,7 +86,12 @@
     { "name": "asan", "configurePreset": "asan", "jobs": 4 },
     { "name": "tsan", "configurePreset": "tsan", "jobs": 4 },
     { "name": "clang-dev", "configurePreset": "clang-dev", "jobs": 4 },
-    { "name": "fuzz", "configurePreset": "fuzz", "jobs": 4, "targets": ["rcs_api_fuzz_decode"] }
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz",
+      "jobs": 4,
+      "targets": ["rcs_api_fuzz_decode", "rcs_bridge_fuzz_ws"]
+    }
   ],
   "testPresets": [
     {
