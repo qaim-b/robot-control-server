@@ -36,12 +36,27 @@ class DemoServer:
         self.router = self.pub = None
 
     def __enter__(self):
-        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                     text=True)
-        for _ in range(2):
+        # Under the tsan preset the demo binary can die before main(): on this kernel
+        # (vm.mmap_rnd_bits=32) the TSan runtime must re-exec with ASLR off, which Docker's
+        # default seccomp profile refuses. Retry ONLY that start-up failure, like
+        # tests/api/tsan_launcher.sh does for the C++ tests; anything else fails the test.
+        retries = int(os.environ.get("RCS_TSAN_STARTUP_RETRIES", "40"))
+        for attempt in range(1, retries + 1):
+            self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, text=True)
             line = self.proc.stdout.readline()
-            if not line:
-                raise RuntimeError(f"demo server failed: {self.proc.stderr.read()}")
+            if line:
+                break
+            err = self.proc.stderr.read()
+            self.proc.wait()
+            tsan_startup = ("ThreadSanitizer: CHECK failed: tsan_platform_linux.cpp" in err
+                            or (self.proc.returncode == -signal.SIGSEGV and not err))
+            if not tsan_startup or attempt == retries:
+                raise RuntimeError(f"demo server failed (rc {self.proc.returncode}): {err}")
+            self.tsan_startup_retries = attempt
+        for i in range(2):
+            if i == 1:
+                line = self.proc.stdout.readline()
             kind, ep = line.split()
             setattr(self, kind.lower(), ep)
         return self

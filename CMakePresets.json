@@ -50,8 +50,15 @@
     {
       "name": "tsan",
       "displayName": "TEMPORARY api branch: Debug, clang 18, TSan",
+      "description": "Same workaround as main's tsan preset: non-PIE executables and a launcher that retries only the TSan start-up failure caused by vm.mmap_rnd_bits=32 plus Docker's default seccomp profile (personality(ADDR_NO_RANDOMIZE) denied).",
       "inherits": "clang",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "RCS_SANITIZE": "thread" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "RCS_SANITIZE": "thread",
+        "CMAKE_CXX_FLAGS": "-fno-pie",
+        "CMAKE_EXE_LINKER_FLAGS": "-no-pie",
+        "CMAKE_CROSSCOMPILING_EMULATOR": "/bin/bash;${sourceDir}/tests/api/tsan_launcher.sh"
+      }
     },
     {
       "name": "clang-dev",
