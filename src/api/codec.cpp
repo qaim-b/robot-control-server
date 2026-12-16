@@ -6,6 +6,7 @@
 #include "rcs/api/codec.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <exception>
 #include <limits>
 #include <msgpack.hpp>
@@ -25,7 +26,28 @@ struct ByteWriter {
     out->insert(out->end(), b, b + n);
   }
 };
-using Packer = msgpack::packer<ByteWriter>;
+// msgpack packer plus pack_f64(), which always writes a msgpack float64.
+//
+// msgpack-cxx's own pack_double() packs integral values as integers, and its range check
+// `d <= double(UINT64_MAX)` lets d == 2^64 through to `uint64_t(d)`, which is undefined
+// behaviour. libFuzzer + UBSan found this by re-encoding a state reply with tau = 2^64
+// (tests/api/fuzz/regressions/). Writing float64 ourselves avoids the library path and gives
+// each float field a single wire type.
+class Packer : public msgpack::packer<ByteWriter> {
+ public:
+  explicit Packer(ByteWriter& w) : msgpack::packer<ByteWriter>(w), w_(w) {}
+
+  void pack_f64(double d) {
+    const auto bits = std::bit_cast<std::uint64_t>(d);
+    char buf[9];
+    buf[0] = static_cast<char>(0xcb);
+    for (int i = 0; i < 8; ++i) buf[1 + i] = static_cast<char>((bits >> (56 - 8 * i)) & 0xffU);
+    w_.write(buf, sizeof buf);
+  }
+
+ private:
+  ByteWriter& w_;
+};
 
 void pack_str(Packer& pk, std::string_view s) {
   const auto n = static_cast<std::uint32_t>(s.size());
@@ -35,7 +57,7 @@ void pack_str(Packer& pk, std::string_view s) {
 
 void pack_doubles(Packer& pk, const double* v, std::size_t n) {
   pk.pack_array(static_cast<std::uint32_t>(n));
-  for (std::size_t i = 0; i < n; ++i) pk.pack_double(v[i]);
+  for (std::size_t i = 0; i < n; ++i) pk.pack_f64(v[i]);
 }
 
 void pack_state_map(Packer& pk, const RobotStateSnapshot& s) {
@@ -66,7 +88,7 @@ struct ArgsPacker {
     pack_str(pk, "q");
     pack_doubles(pk, c.q.data(), kNumJoints);
     pack_str(pk, "speed_scale");
-    pk.pack_double(c.speed_scale);
+    pk.pack_f64(c.speed_scale);
   }
   void operator()(const MoveL& c) const {
     pk.pack_map(2);
@@ -79,7 +101,7 @@ struct ArgsPacker {
                             c.pose.orientation.z()};
     pack_doubles(pk, wxyz, 4);
     pack_str(pk, "speed_scale");
-    pk.pack_double(c.speed_scale);
+    pk.pack_f64(c.speed_scale);
   }
   void operator()(const PickPlace& c) const {
     pk.pack_map(1);
@@ -95,7 +117,7 @@ struct ArgsPacker {
   void operator()(const SetPayload& c) const {
     pk.pack_map(2);
     pack_str(pk, "mass");
-    pk.pack_double(c.mass);
+    pk.pack_f64(c.mass);
     pack_str(pk, "com");
     pack_doubles(pk, c.com.data(), 3);
   }

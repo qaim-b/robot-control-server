@@ -1,6 +1,7 @@
 // Encoding/decoding round trips and structural error handling of the msgpack protocol.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <limits>
@@ -70,6 +71,27 @@ TEST(Codec, StateRoundTrips) {
   auto d = decode_state(encode_state(s));
   ASSERT_TRUE(d) << d.error.message;
   EXPECT_EQ(*d.value, s);
+}
+
+// Found by libFuzzer (tests/api/fuzz/regressions/state_reply_tau_2pow64.msgpack): msgpack-cxx's
+// pack_double() evaluated uint64_t(2^64), which is undefined behaviour. Floats are now always
+// written as msgpack float64 (0xcb), whatever their value.
+TEST(Codec, FloatsAreAlwaysFloat64EvenWhenIntegral) {
+  RobotStateSnapshot s{};
+  s.q = {0.0, -0.0, 1.0, -1.0, 0x1p63, -0x1p63};
+  s.tau = {0x1p64,
+           -0x1p64,
+           1e300,
+           std::numeric_limits<double>::max(),
+           std::numeric_limits<double>::denorm_min(),
+           3.0};
+  const Bytes b = encode_state(s);
+  auto d = decode_state(b);
+  ASSERT_TRUE(d) << d.error.message;
+  EXPECT_EQ(*d.value, s);
+  EXPECT_TRUE(std::signbit(d.value->q[1])) << "-0.0 must keep its sign";
+  // 18 joint values (q, qd, tau), each a 9-byte float64.
+  EXPECT_EQ(std::count(b.begin(), b.end(), std::uint8_t{0xcb}), 18);
 }
 
 TEST(Codec, EveryReplyKindRoundTrips) {
