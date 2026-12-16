@@ -1,0 +1,10 @@
+{
+  "build": "0.1.0 Release GNU 13.3.0 sanitizers=''",
+  "sched_fifo": true, "pinned": true, "memory_locked": true,
+  "boxes": 12, "seed": 0, "period_ns": 1000000,
+  "wakeup_latency_ns": {"count": 47509, "p50": 41983, "p99": 5898239, "p99_9": 15990783, "max": 172083560},
+  "cycle_duration_ns": {"count": 47509, "p50": 172031, "p99": 1867775, "p99_9": 7864319, "max": 15642048},
+  "cycles": 47609, "overruns": 3411, "missed_periods": 12464, "minor_faults_after_warmup": 0,
+  "sim_time_s": 47.609000, "brake_engagements": 1401, "brake_cycles": 5573, "bad_commands": 0, "saturated_cycles": 598, "mujoco_warnings": 0,
+  "link": {"reads": 47609, "fresh_commands": 38519, "stale_cycles": 9090, "server_timeouts": 1401, "checksum_errors": 0, "busy_reads": 0, "seqlock_retries": 3, "server_sessions": 1, "max_stale_streak": 85}
+}

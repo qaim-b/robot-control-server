@@ -1,0 +1,49 @@
+{
+  "benchmark": "fieldbus channel torn-read stress",
+  "mode": "processes",
+  "messages": 100000000,
+  "message_bytes": 248,
+  "readers": 2,
+  "elapsed_s": 20.7755,
+  "torn_or_bad_reads": 0,
+  "ok": true,
+  "reader_results": [
+    {
+      "ok": true,
+      "loads": 56002393,
+      "failed_attempts": 31036033,
+      "checksum_errors": 0,
+      "inconsistent": 0,
+      "backwards": 0,
+      "distinct_messages_seen": 44170745,
+      "last": 100000000,
+      "timed_out": false
+    },
+    {
+      "ok": true,
+      "loads": 54529321,
+      "failed_attempts": 31029278,
+      "checksum_errors": 0,
+      "inconsistent": 0,
+      "backwards": 0,
+      "distinct_messages_seen": 43297778,
+      "last": 100000000,
+      "timed_out": false
+    }
+  ],
+  "environment": {
+    "uname_a": "Linux 926c41702f3d 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+    "preempt_rt_kernel": false,
+    "nproc": 8,
+    "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+    "sched_rt_runtime_us": "950000",
+    "timestamp_utc_container_clock": "2026-12-16T10:46:32Z"
+  },
+  "build": {
+    "version": "0.1.0",
+    "build_type": "Release",
+    "compiler": "GNU 13.3.0",
+    "sanitizers": "",
+    "alloc_guard": false
+  }
+}

@@ -1,0 +1,15 @@
+M3 fieldbus results. NOT a real-time measurement: WSL2 kernel (no PREEMPT_RT), Docker,
+shared with other workloads. Numbers show the protocol's behaviour, not RT guarantees.
+
+uname -a: Linux 926c41702f3d 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+PREEMPT_RT kernel: no (/sys/kernel/realtime absent)
+nproc: 8
+Model name: 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz
+Thread(s) per core: 2
+Hypervisor vendor: Microsoft
+sched_rt_runtime_us: 950000
+RLIMIT_RTPRIO: 99  RLIMIT_MEMLOCK: unlimited
+load average at start: 14.46 9.08 6.54 11/744 20
+commit: 21e5456 (run as d2a18d3; renamed by a message-only history rewrite, same tree)
+server cpu 2, plant cpu 4, SCHED_FIFO priority 80, 12 boxes
+rtt duration 60 s, fault trials 20, stress 100000000 messages (release, processes), 10000000 (tsan, threads)
