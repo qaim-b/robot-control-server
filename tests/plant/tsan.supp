@@ -1,0 +1,6 @@
+# ThreadSanitizer suppressions for tests that load MuJoCo models (tests/plant, rcs_plant).
+# libmujoco.so is a prebuilt library that is not built with TSan. It runs its own thread pool
+# while compiling a model (mesh processing); TSan cannot see that pool's synchronisation and
+# reports races inside libmujoco. Only reports with a libmujoco frame are suppressed; our own
+# code is still fully checked (same entry as arm-motion-control's scripts/tsan.supp).
+race:libmujoco.so

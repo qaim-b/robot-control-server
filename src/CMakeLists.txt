@@ -56,3 +56,9 @@ add_library(rcs_control STATIC control/control_cycle.cpp)
 add_library(rcs::control ALIAS rcs_control)
 target_link_libraries(rcs_control PUBLIC rcs::safety rcs::driver rcs::obs rcs::rt rcs::lockfree
                                   PRIVATE rcs::warnings)
+
+# M3: shared-memory fieldbus (always) and the MuJoCo plant (needs arm-motion-control).
+add_subdirectory(fieldbus)
+if(RCS_WITH_AMC)
+  add_subdirectory(plant)
+endif()
