@@ -36,11 +36,16 @@ if(RCS_BUILD_TESTS)
       COMMAND rcs_fieldbus_faults --plant-bin "$<TARGET_FILE:rcs_plant>" --trials 1 --boxes 0
               --experiments ${_faults_experiments}
               --out "${CMAKE_CURRENT_BINARY_DIR}/faults_quick.json")
-    list(APPEND _fieldbus_quick bench.fieldbus.faults_quick)
     if(RCS_SANITIZE MATCHES "thread")
       set_tests_properties(bench.fieldbus.faults_quick PROPERTIES ENVIRONMENT
         "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=${PROJECT_SOURCE_DIR}/tests/plant/tsan.supp")
     endif()
+    # timing: the real 1 kHz ControlCycle loop (5 consecutive overruns fault it) and the plant
+    # loop, in separate processes; SIGKILL detection within 3 cycles; an attempt spoiled by a
+    # stall or a preempted kill() is repeated at most 5 times, then the trial fails.
+    set_tests_properties(bench.fieldbus.faults_quick PROPERTIES
+      LABELS "bench;quick;fieldbus;timing"
+      RUN_SERIAL TRUE)
   endif()
   set_tests_properties(${_fieldbus_quick} PROPERTIES
     LABELS "bench;quick;fieldbus"
