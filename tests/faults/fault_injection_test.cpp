@@ -55,7 +55,8 @@ std::string fmt(double v, int decimals = 3) {
 class RtRig {
  public:
   explicit RtRig(ControlConfig config = default_config())
-      : log_path_(make_log_path()),
+      : driver_(plant_config()),
+        log_path_(make_log_path()),
         cycle_(config, driver_, registry_, &logger_),
         rt_(rt_config(), [this](const rcs::rt::CycleInfo& info) { return cycle_.step(info); }) {
     rcs::obs::register_timing_metrics(registry_, rt_.stats());
@@ -163,6 +164,13 @@ class RtRig {
     c.priority = 80;  // falls back to SCHED_OTHER with a warning where not permitted (CI)
     c.warmup_cycles = 100;
     c.name = "rcs_fault_rt";
+    return c;
+  }
+
+  // Real time: the arm keeps moving while the loop is late (an overrun storm, a slow read).
+  static rcs::driver::FakeDriverConfig plant_config() {
+    rcs::driver::FakeDriverConfig c;
+    c.clock = rcs::driver::PlantClock::kMonotonic;
     return c;
   }
 

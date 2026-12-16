@@ -49,6 +49,9 @@ void FakeDriverConfig::validate() const {
   if (!(dt_s > 0.0) || !std::isfinite(dt_s)) {
     throw std::invalid_argument("FakeDriver: dt_s must be positive");
   }
+  if (max_substeps == 0) {
+    throw std::invalid_argument("FakeDriver: max_substeps must be >= 1");
+  }
   if (!(velocity_gain > 0.0) || !(velocity_gain * dt_s < 1.0)) {
     throw std::invalid_argument("FakeDriver: need velocity_gain > 0 and velocity_gain * dt_s < 1");
   }
@@ -75,8 +78,7 @@ FakeDriver::FakeDriver(FakeDriverConfig config) : config_(config) {
   published_cmd_.store(command_);
 }
 
-void FakeDriver::step() noexcept {
-  const double dt = config_.dt_s;
+void FakeDriver::step(double dt) noexcept {
   for (std::size_t i = 0; i < kNumJoints; ++i) {
     const double inertia = config_.inertia[i];
     double tau = 0.0;
@@ -91,8 +93,6 @@ void FakeDriver::step() noexcept {
     plant_.qd[i] += tau / inertia * dt;  // semi-implicit Euler: velocity first,
     plant_.q[i] += plant_.qd[i] * dt;    // then position with the new velocity
   }
-  ++plant_.seq;
-  plant_.stamp_ns = rt::now_ns();
 }
 
 DriverResult FakeDriver::read(JointState& out) noexcept {
@@ -102,7 +102,24 @@ DriverResult FakeDriver::read(JointState& out) noexcept {
     while (rt::now_ns() < until) {
     }
   }
-  step();
+  const std::int64_t now = rt::now_ns();
+  if (config_.clock == PlantClock::kFixedStep) {
+    step(config_.dt_s);
+  } else if (last_read_ns_ == 0) {
+    step(config_.dt_s);  // first read: one nominal step
+  } else if (now > last_read_ns_) {
+    const double elapsed = static_cast<double>(now - last_read_ns_) * 1e-9;
+    const double wanted = std::ceil(elapsed / config_.dt_s);
+    const double max_steps = static_cast<double>(config_.max_substeps);
+    const double n = std::min(wanted, max_steps);
+    const double h = wanted > max_steps ? config_.dt_s : elapsed / n;
+    for (int k = 0; k < static_cast<int>(n); ++k) {
+      step(h);
+    }
+  }
+  last_read_ns_ = now;
+  ++plant_.seq;
+  plant_.stamp_ns = now;
   published_.store(plant_);
   bump(reads_);
   if (read_error_.load(std::memory_order_relaxed)) {

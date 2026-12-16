@@ -8,11 +8,14 @@
 // In both modes tau is clamped to ±min(cmd.tau_limit, tau_max): this is how the brake command
 // (zero velocity, limited torque) is expressed.
 //
-// Time: every read() first advances the plant by one fixed step dt_s with the last command
-// written, then returns the new sample (semi-implicit Euler: qd += q'' dt; q += qd dt). So the
-// plant is cycle-synchronous: it advances one step per RT cycle, whatever the wall clock does.
-// That makes tests deterministic. A real plant keeps moving during a skipped period; M3's
-// MuJoCo plant steps on its own clock.
+// Time: every read() first advances the plant with the last command written, then returns the
+// new sample (semi-implicit Euler: qd += q'' h; q += qd h). Two clocks:
+//   PlantClock::kFixedStep  one step of dt_s per read(): cycle-synchronous and deterministic
+//                           (simulated-time tests). A skipped RT period freezes the arm.
+//   PlantClock::kMonotonic  the plant advances by the real CLOCK_MONOTONIC time since the last
+//                           read, in ceil(elapsed / dt_s) equal substeps (each <= dt_s, at most
+//                           max_substeps). Like a real arm, it keeps moving while the RT loop is
+//                           late. Used by rcs_server, the RT fault tests and the stop benchmark.
 //
 // Fault injection (any thread, takes effect from the next cycle): read errors, write errors, and
 // a busy-wait inside read() that makes the RT cycle overrun.
@@ -26,9 +29,15 @@
 
 namespace rcs::driver {
 
+enum class PlantClock : std::uint8_t { kFixedStep, kMonotonic };
+
 struct FakeDriverConfig {
-  /// Plant time step per read(), s. Match the RT period.
+  /// kFixedStep: one dt_s step per read(). kMonotonic: real elapsed time, substeps <= dt_s.
+  PlantClock clock{PlantClock::kFixedStep};
+  /// Plant time step per read() (kFixedStep) or largest substep (kMonotonic), s.
   double dt_s{0.001};
+  /// kMonotonic: at most this many substeps per read(); a longer gap loses the excess time.
+  std::uint32_t max_substeps{200};
   /// Joint inertia, kg·m² (> 0). Roughly a UR5e-sized arm seen from each joint.
   JointVector inertia{2.0, 2.0, 1.0, 0.1, 0.1, 0.05};
   /// Hardware torque limit, N·m (UR5e: 150 N·m on the three large joints, 28 N·m on the wrist).
@@ -71,12 +80,13 @@ class FakeDriver final : public RobotDriver {
   [[nodiscard]] const FakeDriverConfig& config() const noexcept { return config_; }
 
  private:
-  void step() noexcept;
+  void step(double h) noexcept;
 
   FakeDriverConfig config_;
   // Owned by the RT thread (read/write callers).
   JointState plant_{};
   JointCommand command_{};  // default: velocity mode, zero torque limit (no torque)
+  std::int64_t last_read_ns_{0};
 
   lockfree::Seqlock<JointState> published_;
   lockfree::Seqlock<JointCommand> published_cmd_;
