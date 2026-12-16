@@ -47,6 +47,8 @@ jobs:
 
       # No --cap-add=SYS_NICE here on purpose: CI exercises the RT fallback path
       # (SCHED_FIFO/mlockall unavailable -> logged warning, loop still runs).
+      # scripts/run_tests.sh: tests without the `timing` label in parallel, then the timing
+      # tests serially (docs/testing.md).
       - name: Configure, build and test (${{ matrix.preset }})
         run: |
           docker run --rm \
@@ -56,7 +58,7 @@ jobs:
             "$IMAGE" bash -lc "\
               cmake --preset ${{ matrix.preset }} && \
               cmake --build --preset ${{ matrix.preset }} && \
-              ctest --preset ${{ matrix.preset }}"
+              scripts/run_tests.sh ${{ matrix.preset }}"
 
   # M4: a short libFuzzer run of the msgpack decoders (clang 18, ASan + UBSan, preset "fuzz").
   # The long recorded run is bench/api/run_fuzz.sh (docs/results/m4_fuzz.txt); this only catches

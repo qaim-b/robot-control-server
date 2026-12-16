@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # M4 acceptance check: every preset builds with warnings as errors and passes the whole suite
-# (C++ gtest binaries + the Python client test, all registered with ctest).
+# (C++ gtest binaries + the Python client test, all registered with ctest). The suite runs with
+# scripts/run_tests.sh: tests without the `timing` label in parallel, then the timing tests
+# serially (docs/testing.md).
 #
 # Run in the dev container from the repository root:
 #   scripts/dev.sh "bench/api/run_tests.sh"            # PRESETS="dev asan tsan clang-dev release"
@@ -44,14 +46,14 @@ for p in $PRESETS; do
   fi
   echo "build: OK (-Werror, so zero warnings)" >> "$OUT"
   [[ $p == tsan ]] && rm -f "$TSAN_RETRY_LOG"
-  ctest --preset "$p" > "$dir/m4_ctest.log" 2>&1
+  scripts/run_tests.sh "$p" > "$dir/m4_ctest.log" 2>&1
   rc=$?
   [[ $rc -ne 0 ]] && overall=1
   echo "ctest_exit_code: $rc" >> "$OUT"
   grep -E 'tests passed|Total Test time' "$dir/m4_ctest.log" >> "$OUT"
   grep -E '\((Failed|Timeout|SEGFAULT|Subprocess aborted|Child aborted)\)' "$dir/m4_ctest.log" \
     >> "$OUT"
-  grep -E 'api_python_client .*(Passed|Failed)' "$dir/m4_ctest.log" \
+  grep -E 'api_python_client(_timing)? .*(Passed|Failed)' "$dir/m4_ctest.log" \
     | sed -E 's/^ *//; s/ \.{3,} +/ /' >> "$OUT"
   if [[ $p == tsan ]]; then
     echo "tsan_race_reports: $(grep -c 'WARNING: ThreadSanitizer' "$dir/m4_ctest.log")" >> "$OUT"
