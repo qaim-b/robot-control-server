@@ -65,6 +65,19 @@
       "displayName": "Debug, clang 18, allocation guard on",
       "inherits": "clang",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "RCS_ALLOC_GUARD": "ON" }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "clang 18 + libFuzzer + ASan/UBSan (msgpack decoder fuzz target)",
+      "description": "Builds only rcs_api_fuzz_decode (see bench/api/run_fuzz.sh). Tests and benchmarks are off.",
+      "inherits": "clang",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "RCS_SANITIZE": "address,undefined",
+        "RCS_API_FUZZ": "ON",
+        "RCS_BUILD_TESTS": "OFF",
+        "RCS_BUILD_BENCH": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -72,7 +85,8 @@
     { "name": "release", "configurePreset": "release", "jobs": 4 },
     { "name": "asan", "configurePreset": "asan", "jobs": 4 },
     { "name": "tsan", "configurePreset": "tsan", "jobs": 4 },
-    { "name": "clang-dev", "configurePreset": "clang-dev", "jobs": 4 }
+    { "name": "clang-dev", "configurePreset": "clang-dev", "jobs": 4 },
+    { "name": "fuzz", "configurePreset": "fuzz", "jobs": 4, "targets": ["rcs_api_fuzz_decode"] }
   ],
   "testPresets": [
     {

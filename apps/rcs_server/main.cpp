@@ -9,7 +9,13 @@
 //   main thread     logs state transitions and a status line once per second
 //   demo thread     (--demo) a scripted client: jogs, heartbeat loss, EStop/Reset, Stop
 // Configuration comes from flags or from --config FILE (one "key = value" per line, the keys
-// being the long option names). M4 adds the ZeroMQ API, M5 the job pipeline.
+// being the long option names).
+//
+// TODO(M5): serve the M4 ZeroMQ API (rcs::api::ApiServer, src/api) from this process. The API
+// layer is merged and tested, but rcs_server does not start it yet: it needs real
+// rcs::api::CommandSink and rcs::api::StateSource implementations (include/rcs/api/backend.hpp),
+// which the M5 job pipeline provides. Until then the --demo client below is what drives the
+// ControlCycle, and rcs_api_demo serves the API against a StubRobot on its own.
 #include <signal.h>
 #include <unistd.h>
 
@@ -86,7 +92,7 @@ void usage(std::FILE* out) {
       "  --log-file PATH          write the binary cycle log here (default: off)\n"
       "  --heartbeat-timeout-ms N client heartbeat timeout while moving (default 100)\n"
       "  --overrun-limit N        consecutive RT overruns that fault, 0 = never (default 5)\n"
-      "  --demo                   run the built-in demo client (stand-in for the M4 API)\n"
+      "  --demo                   run the built-in demo client (until M5 wires in the API)\n"
       "  --demo-speed F           demo jog speed as a fraction of the limits (default 0.6)\n"
       "  --ready-file PATH        once serving, write 'pid=..' and 'metrics_port=..' here\n"
       "  --quiet                  no status line every second\n"
@@ -352,6 +358,11 @@ int run(const Options& o) {
     write_ready_file(o.ready_file, port, o.log_file);
   }
 
+  // TODO(M5): start rcs::api::ApiServer here, backed by the job pipeline's CommandSink and a
+  // StateSource that reads cycle.snapshot() (seqlock) into an rcs::api::RobotStateSnapshot. The
+  // ControlCycle request ring is single-producer, so the API's producer and DemoClient must not
+  // run at the same time (make --demo and the API mutually exclusive, or route both through the
+  // job thread).
   std::unique_ptr<rcs::app::DemoClient> demo;
   if (o.demo) {
     demo = std::make_unique<rcs::app::DemoClient>(cycle, o.demo_speed);

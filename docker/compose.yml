@@ -4,9 +4,9 @@
 # and build trees in the "robotics-build" volume (never in the repo):
 #   plant   MuJoCo UR5e plant process           STUB until M3 (needs arm-motion-control)
 #   server  rcs_server: RT loop + FakeDriver +  runs now, with docker/rcs_server.conf
-#           safety + /metrics :9100 + binary    (scripted demo client inside; API in M4)
+#           safety + /metrics :9100 + binary    (scripted demo client inside; API in M5)
 #           log
-#   client  rcs_loadgen / demo client           STUB until M4
+#   client  rcs_loadgen / demo client           STUB until M5 (rcs_server serves the API)
 # TODO(M7, later): dedicated server and plant images instead of the dev image.
 name: rcs
 
@@ -55,8 +55,10 @@ services:
   client:
     <<: *dev
     depends_on: [server]
-    # TODO(M4): run rcs_loadgen / the Python demo client against the server's ZeroMQ API.
-    command: ["bash", "-c", "echo 'client: stub - rcs_loadgen and the Python client arrive in M4'"]
+    # TODO(M5): run rcs_loadgen / the Python client against rcs_server's ZeroMQ API. The M4 API
+    # layer and its clients exist (src/api, clients/python), but rcs_server only starts the API
+    # once M5 provides the real CommandSink/StateSource; rcs_api_demo serves it against a stub.
+    command: ["bash", "-c", "echo 'client: stub - rcs_server serves the ZeroMQ API from M5'"]
 
 volumes:
   robotics-build:

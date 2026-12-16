@@ -68,10 +68,16 @@ if(RCS_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
+# M4 API layer (ZeroMQ ROUTER/PUB + msgpack): the rcs::api library, the apps rcs_api_demo,
+# rcs_cli and rcs_loadgen, the tests in tests/api (when RCS_BUILD_TESTS) and, with
+# RCS_API_FUZZ=ON (preset "fuzz"), the libFuzzer target rcs_api_fuzz_decode. It reads
+# RCS_BUILD_TESTS, RCS_SANITIZE and rcs::warnings from above, so it comes after the test setup.
+add_subdirectory(src/api)
+
 if(RCS_BUILD_BENCH)
   add_subdirectory(bench)
 endif()
 
 message(STATUS "rcs: build type=${CMAKE_BUILD_TYPE} compiler=${CMAKE_CXX_COMPILER_ID} "
                "${CMAKE_CXX_COMPILER_VERSION} sanitize='${RCS_SANITIZE}' "
-               "alloc_guard=${RCS_ALLOC_GUARD} with_amc=${RCS_WITH_AMC}")
+               "alloc_guard=${RCS_ALLOC_GUARD} with_amc=${RCS_WITH_AMC} api_fuzz=${RCS_API_FUZZ}")

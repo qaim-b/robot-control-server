@@ -1,0 +1,20 @@
+# M4 BUSY round trip and publish rate (Release build, tests/api/test_server.cpp)
+date_utc: 2026-12-16T05:02:15Z  (host clock is known to be ~9 h behind)
+uname -a: Linux 6fbe981bfffa 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+loadavg: 1.97 3.96 4.57 3/673 112
+BusyIsReturnedImmediately: the sink always answers busy; 200 MoveJ calls from one C++
+  client, each timed from send to reply. StateIsPublished: 1 s of a 250 Hz PUB stream.
+gtest_exit_code: 0
+
+[ RUN      ] Transports/Server.BusyIsReturnedImmediatelyAndNotCached/0
+BUSY round trip: p50 0.082 ms, max 0.602 ms
+[       OK ] Transports/Server.BusyIsReturnedImmediatelyAndNotCached/0 (17 ms)
+[ RUN      ] Transports/Server.BusyIsReturnedImmediatelyAndNotCached/1
+BUSY round trip: p50 0.073 ms, max 5.018 ms
+[       OK ] Transports/Server.BusyIsReturnedImmediatelyAndNotCached/1 (40 ms)
+[ RUN      ] Transports/Server.StateIsPublishedAtTheConfiguredRate/0
+published 249.9 msg/s (timer 249.9 ticks/s, 0 late ticks folded), subscriber received 251 in 1.00 s
+[       OK ] Transports/Server.StateIsPublishedAtTheConfiguredRate/0 (1009 ms)
+[ RUN      ] Transports/Server.StateIsPublishedAtTheConfiguredRate/1
+published 248.0 msg/s (timer 250.0 ticks/s, 2 late ticks folded), subscriber received 249 in 1.00 s
+[       OK ] Transports/Server.StateIsPublishedAtTheConfiguredRate/1 (1010 ms)

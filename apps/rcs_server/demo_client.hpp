@@ -1,4 +1,5 @@
-// DemoClient: an in-process stand-in for a commanding client, until M4's ZeroMQ API exists.
+// DemoClient: an in-process stand-in for a commanding client, until M5 connects the M4 ZeroMQ
+// API (src/api) to rcs_server.
 //
 // It runs a scripted scenario on its own (non-RT) thread, in a loop:
 //   1. jog out and back            (Moving -> Idle twice, heartbeats on)

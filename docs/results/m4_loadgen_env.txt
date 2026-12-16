@@ -1,0 +1,23 @@
+# M4 load benchmark environment
+date_utc: 2026-12-16T04:34:42Z  (host clock is known to be ~9 h behind)
+uname -a: Linux ac7da6c2dfa3 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+nproc: 8
+cpu: 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz
+mem: 7788 MiB total
+compiler: g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0  build: Release (-O3)
+libzmq: 4.3.5
+loadavg_before: 3.97 5.19 5.36 3/693 39
+server: rcs_api_demo --instant (StubRobot), PUB at 250 Hz throughout
+client: rcs_loadgen --clients 50 --threads 4 --duration 20 --warmup 2
+note: Docker Desktop / WSL2 VM shared with other build jobs; not an isolated machine.
+getstate_1000    clients 50 target 1000/s offered 1000.0/s achieved 1000.0/s  response p50 484.9 us p99 2747.2 us p99.9 7923.9 us max 11380.5 us | service p50 404.9 p99 1819.0 p99.9 6674.5 us | lost 0 send_fail 0
+mixed_1000       clients 50 target 1000/s offered 1000.0/s achieved 1000.0/s  response p50 500.9 us p99 1961.9 us p99.9 7427.5 us max 12592.5 us | service p50 415.2 p99 1518.8 p99.9 5291.5 us | lost 0 send_fail 0
+getstate_10000   clients 50 target 10000/s offered 10000.0/s achieved 10000.0/s  response p50 267.0 us p99 2980.9 us p99.9 13429.2 us max 19577.4 us | service p50 233.4 p99 2241.7 p99.9 11719.5 us | lost 0 send_fail 0
+mixed_10000      clients 50 target 10000/s offered 10000.0/s achieved 10000.0/s  response p50 257.0 us p99 5037.5 us p99.9 22583.5 us max 33500.6 us | service p50 224.3 p99 4052.6 p99.9 16521.6 us | lost 0 send_fail 0
+loadavg_after: 2.19 4.27 5.01 1/659 82
+server stats:
+  ROUTER tcp://127.0.0.1:5555
+  PUB tcp://127.0.0.1:5556
+  requests 484000 cache_hits 0 published 24342 bad_envelopes 0
+    OK                 472167
+    INVALID_ARGUMENT   11833
