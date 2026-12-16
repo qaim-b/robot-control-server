@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 out="${1:-docs/results/lockfree}"
-build="${BUILD_DIR:-/ws/build/robot-control-server/release}"
+build="${BUILD_DIR:-/ws/build/rcs-fieldbus/release}"
 mkdir -p "$out"
 
 "$build/bench/lockfree/rcs_bench_queues" --items 20000000 --runs 5 --latency-msgs 1000000 \

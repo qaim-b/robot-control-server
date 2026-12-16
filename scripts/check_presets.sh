@@ -10,7 +10,7 @@ presets=("$@")
 if [ ${#presets[@]} -eq 0 ]; then presets=(dev release asan tsan clang-dev); fi
 
 out=docs/results/preset_check.md
-logdir=/ws/build/robot-control-server/logs
+logdir=/ws/build/rcs-fieldbus/logs
 mkdir -p "$logdir" "$(dirname "$out")"
 export RCS_TSAN_RETRY_LOG="$logdir/tsan_retries.log"  # written by scripts/tsan_launcher.sh
 

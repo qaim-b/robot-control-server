@@ -21,7 +21,7 @@
 set -u
 
 max="${RCS_TSAN_STARTUP_RETRIES:-40}"
-log="${RCS_TSAN_RETRY_LOG:-/ws/build/robot-control-server/logs/tsan_retries.log}"
+log="${RCS_TSAN_RETRY_LOG:-/ws/build/rcs-fieldbus/logs/tsan_retries.log}"
 out="$(mktemp)"
 err="$(mktemp)"
 trap 'rm -f "$out" "$err"' EXIT

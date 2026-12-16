@@ -6,7 +6,7 @@
       "name": "base",
       "hidden": true,
       "generator": "Ninja",
-      "binaryDir": "/ws/build/robot-control-server/${presetName}",
+      "binaryDir": "/ws/build/rcs-fieldbus/${presetName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "RCS_WARNINGS_AS_ERRORS": "ON"

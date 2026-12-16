@@ -9,7 +9,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 duration="${1:-60}"
 out="${2:-docs/results/jitter}"
-bin="${JITTER_BIN:-/ws/build/robot-control-server/release/bench/jitter/rcs_bench_jitter}"
+bin="${JITTER_BIN:-/ws/build/rcs-fieldbus/release/bench/jitter/rcs_bench_jitter}"
 cpu="${JITTER_CPU:-2}"
 priority="${JITTER_PRIORITY:-80}"
 mkdir -p "$out"
