@@ -11,8 +11,9 @@
 // may not own heap memory or contain pointers. Use as_vector() to do linear algebra on them with
 // Eigen without copying.
 //
-// Implementations: FakeDriver (a 6-joint double integrator, rcs/driver/fake_driver.hpp). M3 adds
-// a shared-memory driver that exchanges these structs with the rcs_plant process.
+// Implementations: FakeDriver (a 6-joint double integrator, rcs/driver/fake_driver.hpp) and, from
+// M3, ShmDriver (rcs/fieldbus/shm_driver.hpp), which exchanges these structs with the rcs_plant
+// process through a POSIX shared-memory process image.
 #pragma once
 
 #include <Eigen/Core>
@@ -68,7 +69,8 @@ enum class DriverResult : std::uint8_t {
   kNotConnected,  ///< no link to the drive or plant
   kReadFailed,    ///< the sample could not be read (bus error, bad checksum, ...)
   kWriteFailed,   ///< the command could not be sent
-  kStale,         ///< (M3) the plant did not produce a new sample this cycle
+  kStale,         ///< no new sample this cycle (unused: ShmDriver repeats the last sample, then
+                  ///< reports kNotConnected beyond its stale tolerance)
   kDeviceFault,   ///< the drive reports a fault of its own
 };
 

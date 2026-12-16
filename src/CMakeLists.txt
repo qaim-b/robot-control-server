@@ -21,8 +21,8 @@ add_library(rcs_lockfree INTERFACE)
 add_library(rcs::lockfree ALIAS rcs_lockfree)
 target_include_directories(rcs_lockfree INTERFACE "${PROJECT_SOURCE_DIR}/include")
 
-# rcs_driver: RobotDriver interface and the FakeDriver plant (M6). M3 adds the shared-memory
-# driver here.
+# rcs_driver: RobotDriver interface and the FakeDriver plant (M6). The shared-memory driver
+# (M3, ShmDriver) is in rcs_fieldbus, src/fieldbus.
 add_library(rcs_driver STATIC driver/fake_driver.cpp)
 add_library(rcs::driver ALIAS rcs_driver)
 target_link_libraries(rcs_driver PUBLIC rcs::rt rcs::lockfree Eigen3::Eigen PRIVATE rcs::warnings)

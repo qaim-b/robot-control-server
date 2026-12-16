@@ -3,7 +3,8 @@
 // Runs, in one process:
 //   RT thread       ControlCycle at 1 kHz: driver read -> safety state machine, watchdog, overrun
 //                   policy -> command -> driver write -> metrics, snapshot, log record
-//   driver          FakeDriver (6-joint double integrator); M3 adds the shared-memory plant
+//   driver          FakeDriver (6-joint double integrator); the M3 shared-memory plant
+//                   (ShmDriver) is not wired in yet
 //   logger thread   drains the binary log ring to --log-file
 //   HTTP threads    GET /metrics (Prometheus) and /healthz on --metrics-port
 //   main thread     logs state transitions and a status line once per second
@@ -86,7 +87,7 @@ void usage(std::FILE* out) {
       "  --cpu C                  pin the RT thread to CPU C, -1 = no pinning (default -1)\n"
       "  --no-mlock               do not mlockall\n"
       "  --require-rt             exit with an error instead of falling back to best-effort\n"
-      "  --driver fake            robot driver (only 'fake' until M3)\n"
+      "  --driver fake            robot driver (only 'fake' so far)\n"
       "  --metrics-host H         address for GET /metrics (default 0.0.0.0)\n"
       "  --metrics-port N         port for GET /metrics; 0 = any free port, -1 = off (9100)\n"
       "  --log-file PATH          write the binary cycle log here (default: off)\n"
@@ -223,7 +224,7 @@ std::optional<Options> parse(int argc, char** argv) {
     }
   }
   if (o.driver != "fake") {
-    throw std::invalid_argument("--driver: only 'fake' exists until M3 (got '" + o.driver + "')");
+    throw std::invalid_argument("--driver: only 'fake' is supported (got '" + o.driver + "')");
   }
   if (!(o.demo_speed > 0.0 && o.demo_speed <= 1.0)) {
     throw std::invalid_argument("--demo-speed must be in (0, 1]");

@@ -100,7 +100,8 @@ enum class FaultCode : std::uint8_t {
   kDriverRead,    ///< driver read failed read_error_limit times in a row
   kDriverWrite,   ///< driver write failed write_error_limit times in a row
   kOverrunStorm,  ///< overrun_fault_limit consecutive RT overruns
-  // M3: kPlantLost (stale sequence / plant heartbeat). M5: kCollision, kTrackingError.
+  // A lost plant (M3 ShmDriver: kNotConnected) is reported as kDriverRead; there is no
+  // kPlantLost yet. M5: kCollision, kTrackingError.
 };
 inline constexpr std::size_t kFaultCodeCount = 4;
 [[nodiscard]] const char* to_string(FaultCode code) noexcept;

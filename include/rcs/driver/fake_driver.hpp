@@ -1,5 +1,5 @@
-// FakeDriver: an in-process 6-joint plant, so the server runs end to end before M3's MuJoCo
-// plant exists.
+// FakeDriver: an in-process 6-joint plant, so the server runs end to end without M3's MuJoCo
+// plant process (rcs_server still uses only this driver).
 //
 // Each joint is a double integrator with inertia I:  I * q'' = tau.
 //   kVelocity mode: the "drive" runs a proportional velocity loop,
