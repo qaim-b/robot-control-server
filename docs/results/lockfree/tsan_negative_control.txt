@@ -1,0 +1,48 @@
+# TSan negative control: SPSC ring with all acquire/release weakened to relaxed
+
+kernel: Linux f6b694e342a7 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+mutation: sed s/memory_order_(release|acquire)/memory_order_relaxed/ on spsc_ring.hpp
+exit code: 66 (66 = TSan reported an error, 0 = nothing found)
+data race reported: yes
+
+First 40 lines of the TSan report:
+
+WARNING: ThreadSanitizer: data race (pid=21)
+  Read of size 8 at 0x727000000000 by thread T2:
+    #0 <null> <null> (broken_spsc+0x4e184f) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #1 <null> <null> (broken_spsc+0x4e1619) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #2 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 57a9dd43a3235c9d3e79061b1d6305ac556a754e)
+
+  Previous write of size 8 at 0x727000000000 by thread T1:
+    #0 <null> <null> (broken_spsc+0x4e14f5) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #1 <null> <null> (broken_spsc+0x4e12e9) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #2 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 57a9dd43a3235c9d3e79061b1d6305ac556a754e)
+
+  Location is heap block of size 2048 at 0x727000000000 allocated by main thread:
+    #0 <null> <null> (broken_spsc+0x4ded3b) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #1 <null> <null> (broken_spsc+0x4dfd11) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #2 <null> <null> (broken_spsc+0x4dfb92) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #3 <null> <null> (libc.so.6+0x2a1c9) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+
+  Thread T2 (tid=24, running) created by main thread at:
+    #0 <null> <null> (broken_spsc+0x45f6cf) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #1 <null> <null> (libstdc++.so.6+0xeceb0) (BuildId: 57a9dd43a3235c9d3e79061b1d6305ac556a754e)
+    #2 <null> <null> (broken_spsc+0x4dfb92) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #3 <null> <null> (libc.so.6+0x2a1c9) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+
+  Thread T1 (tid=23, running) created by main thread at:
+    #0 <null> <null> (broken_spsc+0x45f6cf) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #1 <null> <null> (libstdc++.so.6+0xeceb0) (BuildId: 57a9dd43a3235c9d3e79061b1d6305ac556a754e)
+    #2 <null> <null> (broken_spsc+0x4dfb92) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81)
+    #3 <null> <null> (libc.so.6+0x2a1c9) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+
+SUMMARY: ThreadSanitizer: data race (/ws/build/robot-control-server/negative_control/broken_spsc+0x4e184f) (BuildId: 37fdab4d0e6790f15f0284f5498eb9818fdb6a81) 
+==================
+
+The image has no llvm-symbolizer, so the frames above are raw addresses. addr2line on the
+frames of the two racing accesses (non-PIE binary, so the offsets are addresses):
+
+  0x4e184f  rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#2}::operator()() const bench/lockfree/stress.hpp:?
+  0x4e1619  void std::__invoke_impl<void, rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#2}>(std::__invoke_other, rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#2}&&) /usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../include/c++/13/bits/invoke.h:61 std::__invoke_result<rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#2}>::type std::__invoke<rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#2}>(rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#2}&&) /usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../include/c++/13/bits/invoke.h:96
+  0x4e14f5  _ZN3rcs8lockfree8SpscRingINS_6stress4ItemEE8try_pushIRKS3_Qsr3stdE15is_assignable_vIRT_OTL0__EEEbOS8_ include/rcs/lockfree/spsc_ring.hpp:73 rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#1}::operator()() const bench/lockfree/stress.hpp:79
+  0x4e12e9  std::__invoke_result<rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#1}>::type std::__invoke<rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#1}>(rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#1}&&) /usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../include/c++/13/bits/invoke.h:96 void std::thread::_Invoker<std::tuple<rcs::stress::stress_spsc(unsigned long, unsigned long)::{lambda()#1}> >::_M_invoke<0ul>(std::_Index_tuple<0ul>) /usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../include/c++/13/bits/std_thread.h:292

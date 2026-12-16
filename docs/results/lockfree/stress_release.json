@@ -1,0 +1,45 @@
+{
+  "benchmark": "lockfree_stress",
+  "environment": {
+    "uname_a": "Linux e345c4c25d10 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+    "preempt_rt_kernel": false,
+    "nproc": 8,
+    "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+    "sched_rt_runtime_us": "950000",
+    "timestamp_utc_container_clock": "2026-12-16T04:20:12Z"
+  },
+  "build": {
+    "version": "0.1.0",
+    "build_type": "Release",
+    "compiler": "GNU 13.3.0",
+    "sanitizers": "",
+    "alloc_guard": false
+  },
+  "config": {
+    "operations": 100000000,
+    "spsc_capacity": 1024,
+    "seqlock_readers": 3
+  },
+  "spsc": {
+    "ok": true,
+    "error": "",
+    "operations": 100000000,
+    "seconds": 7.56811,
+    "ops_per_s": 1.32133e+07,
+    "reads": 0,
+    "read_retries": 0,
+    "full_spins": 22863863,
+    "empty_spins": 32806550
+  },
+  "seqlock": {
+    "ok": true,
+    "error": "",
+    "operations": 100000000,
+    "seconds": 7.14416,
+    "ops_per_s": 1.39974e+07,
+    "reads": 131510036,
+    "read_retries": 108799049,
+    "full_spins": 0,
+    "empty_spins": 0
+  }
+}

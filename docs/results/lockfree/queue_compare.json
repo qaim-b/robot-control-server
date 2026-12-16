@@ -1,0 +1,81 @@
+{
+  "benchmark": "queue_compare",
+  "environment": {
+    "uname_a": "Linux 8dfc117d448f 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64",
+    "preempt_rt_kernel": false,
+    "nproc": 8,
+    "cpu_model": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+    "sched_rt_runtime_us": "950000",
+    "timestamp_utc_container_clock": "2026-12-16T04:03:00Z"
+  },
+  "build": {
+    "version": "0.1.0",
+    "build_type": "Release",
+    "compiler": "GNU 13.3.0",
+    "sanitizers": "",
+    "alloc_guard": false
+  },
+  "config": {
+    "message_bytes": 32,
+    "capacity": 1024,
+    "throughput_items_per_run": 20000000,
+    "throughput_runs": 5,
+    "latency_messages": 1000000,
+    "latency_spacing_ns": 2000,
+    "producer_cpu": 2,
+    "consumer_cpu": 4
+  },
+  "results": {
+    "spsc_ring": {
+      "throughput_msgs_per_s": {
+        "median": 3.90291e+07,
+        "min": 2.77952e+07,
+        "max": 4.50507e+07,
+        "runs": [
+          [27795195],
+          [45050692],
+          [40687084],
+          [39029148],
+          [38399360]
+        ]
+      },
+      "latency_ns": {
+        "count": 1000000,
+        "min": 34,
+        "p50": 159,
+        "p90": 199,
+        "p99": 19967,
+        "p99_9": 540671,
+        "p99_99": 1900543,
+        "max": 2070459,
+        "mean": 2581.02
+      }
+    },
+    "mutex_std_queue": {
+      "throughput_msgs_per_s": {
+        "median": 5.06347e+06,
+        "min": 4.42781e+06,
+        "max": 5.29208e+06,
+        "runs": [
+          [5063468],
+          [4427805],
+          [5292082],
+          [4993973],
+          [5108909]
+        ]
+      },
+      "latency_ns": {
+        "count": 1000000,
+        "min": 63,
+        "p50": 831,
+        "p90": 32255,
+        "p99": 2097151,
+        "p99_9": 8126463,
+        "p99_99": 8388607,
+        "max": 14164669,
+        "mean": 68233.8
+      }
+    }
+  },
+  "all_messages_in_order": true
+}
