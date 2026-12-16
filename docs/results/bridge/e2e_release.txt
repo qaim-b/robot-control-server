@@ -1,0 +1,15 @@
+# tests/bridge/bridge_e2e.py --check e2e (preset release, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0)
+# date_utc: 2026-12-16T22:14:33Z  load: 7.27 11.28 11.19  nproc: 8
+ok   state stream: 118 states in 2 s (59.0/s), seq and t strictly increasing, 49 pose numbers each
+ok   send_job box_03 -> ack J1, status moving, second job busy; q moved 0.008 rad in 0.5 s
+ok   estop -> ack in 0.9 ms (viewer round trip), event 'Emergency stop' at t=2.51456, status estop, qd = 0 and q constant over 18 states
+ok   send_job and stop in estop -> rejected; reset -> ack, status idle
+ok   send_job box_05 then stop -> ack, event 'Stop', status idle
+ok   malformed, unknown_command, invalid_argument, binary -> errors; ping -> pong
+ok   second viewer: hello, status, 30 states in 0.5 s; origin https://evil.example -> 403
+ok   bridge-side estop latency (viewer message read -> ack queued, through the API and back): mean 0.489 ms over 1
+ok   metrics: viewers 2, frames_sent stream 255, reliable 24, dropped 0, api states received 809
+ok   viewer B close 1000 -> echo 1000, then FIN
+ok   SIGTERM -> viewer A close 1001, rcs_bridge exit 0 (states_received 809 states_streamed 203 frames_sent 279 frames_dropped 0)
+PASS e2e
+exit_code: 0

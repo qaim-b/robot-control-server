@@ -91,6 +91,11 @@ endif()
 # RCS_BUILD_TESTS, RCS_SANITIZE and rcs::warnings from above, so it comes after the test setup.
 add_subdirectory(src/api)
 
+# The live-viewer bridge (ZeroMQ API client -> WebSocket server for the browser viewer): the
+# rcs::bridge libraries, the app rcs_bridge, its tests and, with RCS_API_FUZZ=ON, the libFuzzer
+# target rcs_bridge_fuzz_ws. It links rcs::api and rcs::obs, so it comes after both.
+add_subdirectory(src/bridge)
+
 if(RCS_BUILD_BENCH)
   add_subdirectory(bench)
 endif()

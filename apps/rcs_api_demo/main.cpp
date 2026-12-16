@@ -2,7 +2,10 @@
 // Used by the Python client tests, rcs_cli demos and the rcs_loadgen benchmark.
 //
 //   rcs_api_demo [--router EP] [--pub EP] [--rate HZ] [--queue N] [--instant]
-//                [--duration SECONDS] [--hwm N]
+//                [--duration SECONDS] [--hwm N] [--task-seconds S]
+//
+// --task-seconds sets how long the stub takes for a MoveL and for each box of a PickPlace or
+// RunJob (default 1 s); the live demo uses a longer one so there is time to press Emergency stop.
 //
 // Prints the bound endpoints ("ROUTER <ep>" and "PUB <ep>") on stdout once listening, so a
 // parent process can bind to port "*" and read the real port. Stops on SIGINT/SIGTERM or after
@@ -23,7 +26,7 @@ namespace {
 [[noreturn]] void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage: %s [--router EP] [--pub EP] [--rate HZ] [--queue N] [--instant]\n"
-               "          [--duration SECONDS] [--hwm N]\n"
+               "          [--duration SECONDS] [--hwm N] [--task-seconds S]\n"
                "defaults: --router tcp://*:5555 --pub tcp://*:5556 --rate 250 --queue 8\n",
                argv0);
   std::exit(1);
@@ -55,6 +58,9 @@ int main(int argc, char** argv) {
       duration_s = std::atof(next());
     } else if (a == "--hwm") {
       cfg.pub_sndhwm = std::atoi(next());
+    } else if (a == "--task-seconds") {
+      robot_cfg.task_seconds = std::atof(next());
+      if (!(robot_cfg.task_seconds > 0.0)) usage(argv[0]);
     } else {
       usage(argv[0]);
     }

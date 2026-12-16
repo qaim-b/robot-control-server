@@ -65,7 +65,7 @@ jobs:
   # a decoder change that crashes within a minute. The seeds and saved crash inputs also run in
   # every preset above, as FuzzRegressions.* in rcs_api_codec_test.
   fuzz-smoke:
-    name: fuzz (60 s smoke)
+    name: fuzz (60 s smoke per target)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -101,3 +101,20 @@ jobs:
               \$b/src/api/rcs_api_fuzz_decode -max_total_time=60 -print_final_stats=1 \
                 -dict=tests/api/fuzz/msgpack.dict -max_len=4096 -timeout=10 \
                 -rss_limit_mb=2048 -artifact_prefix=\$b/artifacts/ \$b/corpus"
+
+      # rcs_bridge: handshake, WebSocket frames, commands and Translator
+      # (tests/bridge/fuzz/fuzz_ws.cpp; the recorded run is bench/bridge/run_fuzz.sh).
+      - name: Run the bridge fuzz target for 60 s
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/ws/robot-control-server" \
+            -v rcs-build:/ws/build \
+            -w /ws/robot-control-server \
+            "$IMAGE" bash -lc "\
+              b=/ws/build/robot-control-server/fuzz && \
+              mkdir -p \$b/corpus_bridge_ws \$b/artifacts_bridge_ws && \
+              cp tests/bridge/fuzz/seeds/* \$b/corpus_bridge_ws/ && \
+              \$b/src/bridge/rcs_bridge_fuzz_ws -max_total_time=60 -print_final_stats=1 \
+                -dict=tests/bridge/fuzz/ws.dict -max_len=4096 -timeout=10 \
+                -rss_limit_mb=2048 -artifact_prefix=\$b/artifacts_bridge_ws/ \
+                \$b/corpus_bridge_ws"

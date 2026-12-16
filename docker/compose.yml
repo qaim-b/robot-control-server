@@ -7,6 +7,15 @@
 #           safety + /metrics :9100 + binary    (scripted demo client inside; API in M5)
 #           log
 #   client  rcs_loadgen / demo client           STUB until M5 (rcs_server serves the API)
+#
+# The live viewer demo (profile "demo", docs/bridge.md):
+#   api-demo  rcs_api_demo: the ZeroMQ API on the stub robot, :5555 (ROUTER) and :5556 (PUB)
+#   bridge    rcs_bridge: WebSocket :8765 for the browser viewer, /metrics :9101
+# Start only those two (they share the release build tree with `server`, so do not build both
+# at once):
+#   docker compose -f docker/compose.yml --profile demo up api-demo bridge
+# then open the viewer (amc viewer, `npm run dev`) at http://localhost:5173/?live=ws://localhost:8765
+# TODO(M5): point the bridge at rcs_server once it serves the API, and drop api-demo.
 # TODO(M7, later): dedicated server and plant images instead of the dev image.
 #
 # Shared memory between containers (M3). The fieldbus process image is a POSIX shared-memory
@@ -86,6 +95,56 @@ services:
     # layer and its clients exist (src/api, clients/python), but rcs_server only starts the API
     # once M5 provides the real CommandSink/StateSource; rcs_api_demo serves it against a stub.
     command: ["bash", "-c", "echo 'client: stub - rcs_server serves the ZeroMQ API from M5'"]
+
+  api-demo:
+    <<: *dev
+    profiles: [demo]
+    # The API (src/api) on the StubRobot backend. Builds both demo binaries here, once, so the
+    # bridge (which waits for this service to be healthy) never builds concurrently with it.
+    # RCS_DEMO_TASK_SECONDS: how long one pick-and-place takes (time to press Emergency stop).
+    ports: ["5555:5555", "5556:5556"]
+    environment:
+      RCS_DEMO_TASK_SECONDS: ${RCS_DEMO_TASK_SECONDS:-8}
+    command:
+      - bash
+      - -c
+      - >-
+        cmake --preset release >/dev/null &&
+        cmake --build --preset release --target rcs_api_demo rcs_bridge &&
+        exec /ws/build/robot-control-server/release/src/api/rcs_api_demo
+        --router tcp://0.0.0.0:5555 --pub tcp://0.0.0.0:5556
+        --task-seconds $${RCS_DEMO_TASK_SECONDS}
+    healthcheck:
+      # Healthy once the ROUTER accepts connections, i.e. after the build.
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/5555"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
+      start_period: 30m
+    stop_grace_period: 10s
+
+  bridge:
+    <<: *dev
+    profiles: [demo]
+    depends_on:
+      api-demo:
+        condition: service_healthy
+    # WebSocket for the viewer's live mode; Prometheus text at http://localhost:9101/metrics.
+    # Browser pages from localhost are allowed by default; a viewer served from elsewhere needs
+    # RCS_BRIDGE_ARGS="--allow-origin http://host:port".
+    ports: ["8765:8765", "9101:9101"]
+    environment:
+      RCS_BRIDGE_ARGS: ${RCS_BRIDGE_ARGS:-}
+    # SIGTERM: every viewer gets a Close (1001, going away), then rcs_bridge exits 0.
+    stop_grace_period: 10s
+    command:
+      - bash
+      - -c
+      - >-
+        exec /ws/build/robot-control-server/release/src/bridge/rcs_bridge
+        --api tcp://api-demo:5555 --state tcp://api-demo:5556
+        --host 0.0.0.0 --port 8765 --metrics-host 0.0.0.0 --metrics-port 9101
+        --backend "stub robot (rcs_api_demo)" $${RCS_BRIDGE_ARGS}
 
 volumes:
   robotics-build:

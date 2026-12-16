@@ -4,3 +4,4 @@
 *.mp4 binary
 *.stl binary
 *.obj binary
+*.bin binary
