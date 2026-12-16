@@ -3,7 +3,8 @@
 FROM ubuntu:24.04
 
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Check-Date is off because the host clock can be wrong (seen 9 h behind); signatures are still verified.
+RUN apt-get -o Acquire::Check-Date=false update && apt-get install -y --no-install-recommends \
         build-essential g++-13 clang-18 clang-tidy-18 clang-format-18 lld-18 libclang-rt-18-dev \
         cmake ninja-build git ca-certificates curl pkg-config \
         libeigen3-dev libgtest-dev libgmock-dev libbenchmark-dev \
