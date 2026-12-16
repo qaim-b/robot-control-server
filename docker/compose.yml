@@ -1,0 +1,53 @@
+# docker compose -f docker/compose.yml up
+#
+# Three services, all on the shared dev image (robotics-dev:mujoco-4.1.0) with the repo mounted
+# and build trees in the "robotics-build" volume (never in the repo):
+#   plant   MuJoCo UR5e plant process           STUB until M3 (needs arm-motion-control)
+#   server  rcs_server: RT loop (M1); API in M4  runs now
+#   client  rcs_loadgen / demo client           STUB until M4
+# M7 replaces the dev image with dedicated server and plant images.
+name: rcs
+
+x-dev: &dev
+  image: robotics-dev:mujoco-4.1.0
+  working_dir: /ws/robot-control-server
+  volumes:
+    - ..:/ws/robot-control-server
+    - robotics-build:/ws/build
+
+services:
+  plant:
+    <<: *dev
+    # TODO(M3): build and run rcs_plant (MuJoCo UR5e stepping at 1 kHz, shared-memory fieldbus).
+    # It depends on arm-motion-control (RCS_WITH_AMC=ON), which is not wired in yet.
+    command: ["bash", "-c", "echo 'plant: stub - rcs_plant arrives in M3 (needs arm-motion-control)'"]
+
+  server:
+    <<: *dev
+    depends_on:
+      plant:
+        condition: service_completed_successfully
+    # SCHED_FIFO and mlockall need these; without them rcs_server falls back and logs a warning.
+    cap_add: [SYS_NICE]
+    ulimits:
+      rtprio: 99
+      memlock: -1
+    environment:
+      RCS_SERVER_ARGS: ${RCS_SERVER_ARGS:---version}
+    command:
+      - bash
+      - -c
+      - >-
+        cmake --preset release >/dev/null &&
+        cmake --build --preset release --target rcs_server &&
+        exec /ws/build/robot-control-server/release/apps/rcs_server/rcs_server $${RCS_SERVER_ARGS}
+
+  client:
+    <<: *dev
+    depends_on: [server]
+    # TODO(M4): run rcs_loadgen / the Python demo client against the server's ZeroMQ API.
+    command: ["bash", "-c", "echo 'client: stub - rcs_loadgen and the Python client arrive in M4'"]
+
+volumes:
+  robotics-build:
+    external: true

@@ -1,0 +1,100 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "/ws/build/robot-control-server/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "RCS_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "gcc",
+      "hidden": true,
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_CXX_COMPILER": "g++-13" }
+    },
+    {
+      "name": "clang",
+      "hidden": true,
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++-18" }
+    },
+    {
+      "name": "dev",
+      "displayName": "Debug, gcc 13, allocation guard on",
+      "inherits": "gcc",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "RCS_ALLOC_GUARD": "ON" }
+    },
+    {
+      "name": "release",
+      "displayName": "Release, gcc 13 (benchmarks)",
+      "inherits": "gcc",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "RCS_ALLOC_GUARD": "OFF" }
+    },
+    {
+      "name": "asan",
+      "displayName": "Debug, gcc 13, AddressSanitizer + UBSan",
+      "inherits": "gcc",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "RCS_SANITIZE": "address,undefined",
+        "RCS_ALLOC_GUARD": "ON"
+      }
+    },
+    {
+      "name": "tsan",
+      "displayName": "Debug, clang 18, ThreadSanitizer",
+      "description": "clang because gcc 13's TSan runtime aborts on kernels with vm.mmap_rnd_bits=32",
+      "inherits": "clang",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "RCS_SANITIZE": "thread",
+        "RCS_ALLOC_GUARD": "ON"
+      }
+    },
+    {
+      "name": "clang-dev",
+      "displayName": "Debug, clang 18, allocation guard on",
+      "inherits": "clang",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "RCS_ALLOC_GUARD": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev", "jobs": 4 },
+    { "name": "release", "configurePreset": "release", "jobs": 4 },
+    { "name": "asan", "configurePreset": "asan", "jobs": 4 },
+    { "name": "tsan", "configurePreset": "tsan", "jobs": 4 },
+    { "name": "clang-dev", "configurePreset": "clang-dev", "jobs": 4 }
+  ],
+  "testPresets": [
+    {
+      "name": "test-base",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 4, "noTestsAction": "error", "timeout": 300 }
+    },
+    { "name": "dev", "inherits": "test-base", "configurePreset": "dev" },
+    { "name": "release", "inherits": "test-base", "configurePreset": "release" },
+    {
+      "name": "asan",
+      "inherits": "test-base",
+      "configurePreset": "asan",
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=0:strict_string_checks=1:detect_stack_use_after_return=1",
+        "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
+      }
+    },
+    {
+      "name": "tsan",
+      "inherits": "test-base",
+      "configurePreset": "tsan",
+      "environment": { "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1" }
+    },
+    { "name": "clang-dev", "inherits": "test-base", "configurePreset": "clang-dev" }
+  ]
+}

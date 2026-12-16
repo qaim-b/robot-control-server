@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: robotics-dev:mujoco-4.1.0
+
+jobs:
+  build-test:
+    name: ${{ matrix.preset }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [dev, clang-dev, asan, tsan, release]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Same image as local development, built from docker/Dockerfile and cached between runs.
+      - name: Build dev image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker
+          file: docker/Dockerfile
+          tags: ${{ env.IMAGE }}
+          load: true
+          cache-from: type=gha,scope=robotics-dev
+          cache-to: type=gha,mode=max,scope=robotics-dev
+
+      # ubuntu-24.04 runners use vm.mmap_rnd_bits=32; the gcc 13 / clang 18 sanitizer runtimes
+      # need <= 28 or they die at startup ("unexpected memory mapping"). This is the runner VM,
+      # so it is safe to change here.
+      - name: Lower ASLR entropy for the sanitizer runtimes
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      # No --cap-add=SYS_NICE here on purpose: CI exercises the RT fallback path
+      # (SCHED_FIFO/mlockall unavailable -> logged warning, loop still runs).
+      - name: Configure, build and test (${{ matrix.preset }})
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/ws/robot-control-server" \
+            -v rcs-build:/ws/build \
+            -w /ws/robot-control-server \
+            "$IMAGE" bash -lc "\
+              cmake --preset ${{ matrix.preset }} && \
+              cmake --build --preset ${{ matrix.preset }} && \
+              ctest --preset ${{ matrix.preset }}"
