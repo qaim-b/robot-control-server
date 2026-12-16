@@ -1,0 +1,6 @@
+# tests/bridge/bridge_e2e.py --check slow_viewer (preset release, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0)
+# date_utc: 2026-12-16T22:14:17Z  load: 8.08 11.64 11.30  nproc: 8
+ok   fast viewer: 180 states in 3.00 s (60.0/s) while the other viewer stalled; frames dropped for the stalled viewer: 173; no disconnect
+ok   stalled viewer resumed: 82 states, seq strictly increasing, 1 gap(s) where frames were skipped
+PASS slow_viewer
+exit_code: 0

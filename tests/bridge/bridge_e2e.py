@@ -497,6 +497,10 @@ def check_e2e(args, report: list[str]) -> None:
         check(m.get("rcs_bridge_handshakes_rejected_total", 0) >= 1, "rejected handshakes")
         check(m.get('rcs_bridge_frames_sent_total{class="stream"}', 0) > 0, "stream frames")
         check(m.get("rcs_bridge_api_states_received_total", 0) > 0, "states received")
+        n_e = m['rcs_bridge_command_latency_seconds_count{cmd="estop"}']
+        s_e = m.get('rcs_bridge_command_latency_seconds_sum{cmd="estop"}', float("nan"))
+        report.append(f"bridge-side estop latency (viewer message read -> ack queued, through "
+                      f"the API and back): mean {s_e / n_e * 1e3:.3f} ms over {n_e:.0f}")
         report.append(
             "metrics: viewers 2, frames_sent stream "
             f"{m['rcs_bridge_frames_sent_total{class=\"stream\"}']:.0f}, reliable "

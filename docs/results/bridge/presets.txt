@@ -1,0 +1,35 @@
+# rcs_bridge: build and test results per preset (2026-12-17, dev container robotics-dev:mujoco-4.1.0,
+# WSL2, 8 CPUs). Each preset: cmake --preset P && cmake --build --preset P && scripts/run_tests.sh P
+# (step 1: tests without the `timing` label in parallel; step 2: `timing` tests serially), then
+# ctest --preset P -L bridge. Warnings are errors in every preset (rcs::warnings, -Werror).
+#
+# Bridge tests (label `bridge`): 63 gtests in rcs_bridge_test (test_ws, test_json,
+# test_live_protocol, test_kinematics, test_translator, test_viewer_connection, test_fuzz_seeds)
+# + integration.bridge_e2e + integration.bridge_slow_viewer (label `timing`) = 65 ctest entries.
+#
+# Machine load: other builds and test runs shared the 8 CPUs (load average 7 to 15).
+# The `timing` tests that failed below are wall-clock tests of other milestones (M4 API, M6
+# fault injection) that docs/results/preset_check.md already lists as load-sensitive; none
+# touches the bridge, and all 25 timing tests passed in release and clang-dev in the same
+# session at load ~7-11. No tolerance was changed.
+
+preset     build  bridge (65)  step 1 (no timing)  step 2 (timing, 25)          load at step 2
+dev        ok     65/65        291/291             21/25: failed FaultInjection.HeartbeatLossMidMotionStopsThenIdles,   ~15
+                                                   FaultInjection.ResetFromFaultGoesThroughRecoveringToIdle,
+                                                   StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark,
+                                                   StalledSubscriber.TcpQueueAndMemoryStayBounded
+asan       ok     65/65        291/291             23/25: failed FaultInjection.HeartbeatLossMidMotionStopsThenIdles,   ~12
+                                                   FaultInjection.ResetFromFaultGoesThroughRecoveringToIdle
+tsan       ok     65/65        291/291             22/25: failed FaultInjection.HeartbeatLossMidMotionStopsThenIdles,   ~12
+                                                   FaultInjection.ResetFromFaultGoesThroughRecoveringToIdle,
+                                                   StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark
+clang-dev  ok     65/65        291/291             25/25                                                                ~11
+release    ok     65/65        291/291             25/25                                                                ~7
+fuzz       ok     (builds rcs_api_fuzz_decode and rcs_bridge_fuzz_ws; run: fuzz.txt)
+
+# integration.bridge_slow_viewer (timing) passed in every preset, including asan and tsan.
+# Unit-level numbers (dev): FK vs MuJoCo 4.1.0, 64 configurations x 7 bodies + tcp:
+#   max position difference 4.718e-16 m, max rotation difference 6.673e-16 rad. The rotation
+#   bound was tightened from 1e-7 to 1e-12 rad after the asan/tsan/clang-dev/release runs, once
+#   the measured value was printed; dev re-ran with the tighter bound (both bounds now 1e-12).
+# clang-format --dry-run --Werror: clean on every file added or changed for the bridge.

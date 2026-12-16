@@ -2,7 +2,9 @@
 // (tests/bridge/data/fk_mujoco.csv, written by tests/bridge/make_fk_fixture.py).
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -60,9 +62,12 @@ TEST(Kinematics, MatchesMujocoOnEveryFixtureConfiguration) {
   }
   // Double precision on both sides: agreement to round-off.
   EXPECT_LT(max_p, 1e-12) << "max position difference " << max_p << " m";
-  EXPECT_LT(max_angle, 1e-7) << "max rotation difference " << max_angle << " rad";
-  RecordProperty("max_position_error_m", std::to_string(max_p));
-  RecordProperty("max_rotation_error_rad", std::to_string(max_angle));
+  EXPECT_LT(max_angle, 1e-12) << "max rotation difference " << max_angle << " rad";
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "max position difference %.3e m, max rotation difference %.3e rad",
+                max_p, max_angle);
+  RecordProperty("fk_vs_mujoco", buf);
+  std::printf("FK vs MuJoCo, 64 configurations x 7 bodies + tcp: %s\n", buf);
 }
 
 TEST(Kinematics, BodyNamesMatchTheModel) {
