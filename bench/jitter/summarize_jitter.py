@@ -133,19 +133,21 @@ def ccdf(buckets, total):
 def plot(directory, runs):
     fig, ax = plt.subplots(figsize=(8, 4.8), dpi=150)
     fig.patch.set_facecolor("#ffffff")
-    ends = []
+    lowest = 1.0
     for i, (_key, label, run) in enumerate(runs):
         buckets = run["wakeup_latency_buckets"]
         total = sum(b[2] for b in buckets)
         xs, ys = ccdf(buckets, total)
-        ax.step(xs, ys, where="post", color=COLORS[i], linestyle=DASHES[i], linewidth=2,
-                label=label)
         w = run["results"]["wakeup_latency_ns"]
-        ends.append((xs[-1], ys[-1], f"{label}\nmax {us(w['max']):.0f} µs"))
+        # Identity is carried by the legend text and the dash pattern, not by colour alone; the
+        # max goes in the legend because the tails all end in the same corner.
+        ax.step(xs, ys, where="post", color=COLORS[i], linestyle=DASHES[i], linewidth=2,
+                label=f"{label}: p99.9 {us(w['p99_9']):,.0f} µs, max {us(w['max']):,.0f} µs")
+        lowest = min(lowest, ys[-1])
     for target, name in ((TARGET_P999_US, "p99.9 target 50 µs"), (TARGET_MAX_US, "max target 100 µs")):
         ax.axvline(target, color=AXIS, linewidth=1, linestyle=":")
-        ax.text(target * 1.04, 0.97, name + " (PREEMPT_RT only)", fontsize=7, color=INK2,
-                rotation=90, ha="left", va="top", transform=ax.get_xaxis_transform())
+        ax.text(target * 1.05, 0.03, name + " (PREEMPT_RT only)", fontsize=7, color=INK2,
+                rotation=90, ha="left", va="bottom", transform=ax.get_xaxis_transform())
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("wake-up latency (µs, log)", color=INK2)
@@ -153,7 +155,8 @@ def plot(directory, runs):
     env = runs[0][2]["environment"]
     kernel = env["uname_a"].split()[2]
     title = "RT loop wake-up latency tail, 1 kHz"
-    sub = f"kernel {kernel} — {'PREEMPT_RT' if env['preempt_rt_kernel'] else 'NOT real-time'}"
+    kind = "PREEMPT_RT" if env["preempt_rt_kernel"] else "NOT real-time"
+    sub = f"kernel {kernel} — {kind}"
     ax.set_title(f"{title}\n{sub}", fontsize=10, color=INK, loc="left")
     ax.grid(True, which="major", color=GRID, linewidth=0.6)
     for side in ("top", "right"):
@@ -161,25 +164,11 @@ def plot(directory, runs):
     for side in ("left", "bottom"):
         ax.spines[side].set_color(AXIS)
     ax.tick_params(colors=INK2, labelsize=8)
-    ax.legend(frameon=False, fontsize=8, labelcolor=INK2, loc="lower left")
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK, loc="upper right")
     xmax = max(us(r[2]["results"]["wakeup_latency_ns"]["max"]) for r in runs)
-    ax.set_xlim(left=1, right=xmax * 6)
-    ax.set_ylim(bottom=min(y for _x, y, _t in ends) / 4, top=1.5)
+    ax.set_xlim(left=1, right=xmax * 2)
+    ax.set_ylim(bottom=lowest / 3, top=1.5)
     fig.tight_layout()
-    # Direct labels at the end of each tail. Work in screen points so that labels near each other
-    # (similar x) are pushed apart vertically by at least one label height.
-    pts_per_px = 72.0 / fig.dpi
-    min_gap_pts = 26.0
-    placed = []  # (x, label centre in screen points)
-    for x, y, text in sorted(ends, key=lambda e: -e[1]):
-        y_pts = ax.transData.transform((x, y))[1] * pts_per_px
-        target = y_pts
-        for px, py in placed:
-            if max(px, x) / min(px, x) < 6 and abs(py - target) < min_gap_pts:
-                target = py - min_gap_pts
-        ax.annotate(text, xy=(x, y), xytext=(6, target - y_pts), textcoords="offset points",
-                    fontsize=8, color=INK, va="center")
-        placed.append((x, target))
     fig.savefig(directory / "jitter_ccdf.png")
 
 

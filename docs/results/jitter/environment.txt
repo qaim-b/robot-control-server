@@ -1,0 +1,12 @@
+uname -a: Linux f9df20a06857 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+PREEMPT_RT kernel: no (/sys/kernel/realtime absent)
+nproc: 8
+Model name: 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz
+Thread(s) per core: 2
+Hypervisor vendor: Microsoft
+sched_rt_runtime_us: 950000
+RLIMIT_RTPRIO: 99  RLIMIT_MEMLOCK: unlimited
+stress-ng: stress-ng, version 0.17.06 (gcc 13.2.0, x86_64 Linux 6.6.87.2-microsoft-standard-WSL2)
+binary: /ws/build/robot-control-server/release/bench/jitter/rcs_bench_jitter (ok)
+commit: 798293e
+duration per scenario: 60s, RT cpu 2, SCHED_FIFO priority 80
