@@ -323,7 +323,9 @@ Summary merge(const std::vector<WorkerResult>& results, double duration_s) {
   return s;
 }
 
-unsigned long long ull(std::uint64_t v) { return static_cast<unsigned long long>(v); }
+unsigned long long ull(std::uint64_t v) {
+  return static_cast<unsigned long long>(v);
+}
 
 void print_line(const Options& o, const Summary& s) {
   std::printf("%-16s clients %d target %.0f/s offered %.1f/s achieved %.1f/s", o.label.c_str(),
@@ -335,8 +337,8 @@ void print_line(const Options& o, const Summary& s) {
 }
 
 void write_percentiles(std::FILE* f, const char* name, const std::vector<std::int64_t>& v) {
-  std::fprintf(f, "  \"%s\": {\"p50\": %.3f, \"p90\": %.3f, \"p99\": %.3f, \"p99.9\": %.3f, ",
-               name, pct(v, 50), pct(v, 90), pct(v, 99), pct(v, 99.9));
+  std::fprintf(f, "  \"%s\": {\"p50\": %.3f, \"p90\": %.3f, \"p99\": %.3f, \"p99.9\": %.3f, ", name,
+               pct(v, 50), pct(v, 90), pct(v, 99), pct(v, 99.9));
   std::fprintf(f, "\"max\": %.3f},\n", pct(v, 100));
 }
 
@@ -390,10 +392,8 @@ void write_json(const Options& o, const Summary& s, const std::string& load_star
   std::fprintf(f, "  \"duration_s\": %.3f,\n  \"warmup_s\": %.3f,\n", o.duration_s, o.warmup_s);
   std::fprintf(f, "  \"sent_in_window\": %llu,\n  \"sent_total\": %llu,\n", ull(s.sent),
                ull(s.sent_total));
-  std::fprintf(f, "  \"offered_rate\": %.3f,\n  \"achieved_rate\": %.3f,\n", s.offered,
-               s.achieved);
-  std::fprintf(f, "  \"replies_measured\": %zu,\n  \"lost\": %llu,\n", s.resp.size(),
-               ull(s.lost));
+  std::fprintf(f, "  \"offered_rate\": %.3f,\n  \"achieved_rate\": %.3f,\n", s.offered, s.achieved);
+  std::fprintf(f, "  \"replies_measured\": %zu,\n  \"lost\": %llu,\n", s.resp.size(), ull(s.lost));
   std::fprintf(f, "  \"send_failures\": %llu,\n  \"unmatched_replies\": %llu,\n", ull(s.failures),
                ull(s.unmatched));
   write_percentiles(f, "response_us", s.resp);
