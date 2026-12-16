@@ -15,6 +15,19 @@
 #include "rcs/api/backend.hpp"
 #include "rcs/api/codec.hpp"
 
+// 1 in ASan and TSan builds (gcc defines __SANITIZE_*__, clang has __has_feature). Timing bounds
+// that only make sense at full speed are relaxed or skipped there.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define RCS_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define RCS_SANITIZED 1
+#endif
+#endif
+#ifndef RCS_SANITIZED
+#define RCS_SANITIZED 0
+#endif
+
 namespace rcs::api::test {
 
 // Records every call. Behaviour switches are atomics so a test thread can flip them while the

@@ -185,7 +185,7 @@ TEST_P(Server, BusyIsReturnedImmediatelyAndNotCached) {
 TEST_P(Server, StateIsPublishedAtTheConfiguredRate) {
   StateSubscriber sub(ctx, server->pub_endpoint(), /*conflate=*/false);
   ASSERT_TRUE(sub.receive(2000ms).has_value());  // connected and flowing
-  const auto p0 = server->stats().published;
+  const ApiServerStats s0 = server->stats();
   const auto t0 = Clock::now();
   std::uint64_t last_seq = 0;
   int received = 0;
@@ -197,10 +197,23 @@ TEST_P(Server, StateIsPublishedAtTheConfiguredRate) {
     }
   }
   const double secs = std::chrono::duration<double>(Clock::now() - t0).count();
-  const double rate = static_cast<double>(server->stats().published - p0) / secs;
-  std::printf("published %.1f msg/s, subscriber received %d in %.2f s\n", rate, received, secs);
-  EXPECT_NEAR(rate, 250.0, 25.0);
-  EXPECT_GT(received, 200);
+  const ApiServerStats s1 = server->stats();
+  const auto published = s1.published - s0.published;
+  const auto folded = s1.publish_ticks_missed - s0.publish_ticks_missed;
+  const double rate = static_cast<double>(published) / secs;
+  const double tick_rate = static_cast<double>(published + folded) / secs;
+  std::printf(
+      "published %.1f msg/s (timer %.1f ticks/s, %llu late ticks folded), subscriber "
+      "received %d in %.2f s\n",
+      rate, tick_rate, static_cast<unsigned long long>(folded), received, secs);
+  // The kernel timer keeps the period whatever the thread does ...
+  EXPECT_NEAR(tick_rate, 250.0, 25.0);
+  // ... and a thread that wakes up late publishes once and counts the ticks it folded (by design:
+  // one fresh sample, not a burst of stale ones). At full speed that is rare. Under TSan on a
+  // busy VM the API thread runs ~10x slower and folds noticeably more (seen: 207 msg/s).
+  EXPECT_GT(rate, RCS_SANITIZED ? 150.0 : 225.0);
+  // The test thread's own decoding lags under TSan (seen: 140 of 223 read within the window).
+  EXPECT_GT(received, RCS_SANITIZED ? 50 : 200);
   EXPECT_EQ(sub.decode_errors(), 0U);
 }
 

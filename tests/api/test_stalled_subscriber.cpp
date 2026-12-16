@@ -18,17 +18,6 @@
 #include "rcs/api/client.hpp"
 #include "rcs/api/server.hpp"
 
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-#define RCS_SANITIZED 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
-#define RCS_SANITIZED 1
-#endif
-#endif
-#ifndef RCS_SANITIZED
-#define RCS_SANITIZED 0
-#endif
-
 namespace rcs::api {
 namespace {
 
