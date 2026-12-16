@@ -24,10 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <iomanip>
-#include <map>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -291,6 +288,127 @@ std::string json_escape(const std::string& s) {
   return o;
 }
 
+// ---- results ---------------------------------------------------------------------------------
+// Kept in small functions: one giant function with a long ostream chain made gcc's ASan+UBSan
+// build of this file take many minutes.
+
+struct Summary {
+  std::vector<std::int64_t> resp, svc;  // sorted, ns
+  std::array<std::vector<std::int64_t>, kKinds> by_kind;
+  std::uint64_t sent = 0, sent_total = 0, failures = 0, lost = 0, unmatched = 0;
+  std::array<std::uint64_t, kNumErrorCodes> codes{};
+  double offered = 0, achieved = 0;
+};
+
+Summary merge(const std::vector<WorkerResult>& results, double duration_s) {
+  Summary s;
+  for (const auto& r : results) {
+    for (const auto& x : r.samples) {
+      s.resp.push_back(x.response_ns);
+      s.svc.push_back(x.service_ns);
+      s.by_kind[static_cast<std::size_t>(x.kind)].push_back(x.response_ns);
+    }
+    s.sent += r.sent_in_window;
+    s.sent_total += r.sent_total;
+    s.failures += r.send_failures;
+    s.lost += r.lost;
+    s.unmatched += r.unmatched;
+    for (std::size_t c = 0; c < kNumErrorCodes; ++c) s.codes[c] += r.codes[c];
+  }
+  std::sort(s.resp.begin(), s.resp.end());
+  std::sort(s.svc.begin(), s.svc.end());
+  for (auto& v : s.by_kind) std::sort(v.begin(), v.end());
+  s.offered = static_cast<double>(s.sent) / duration_s;
+  s.achieved = static_cast<double>(s.resp.size()) / duration_s;
+  return s;
+}
+
+unsigned long long ull(std::uint64_t v) { return static_cast<unsigned long long>(v); }
+
+void print_line(const Options& o, const Summary& s) {
+  std::printf("%-16s clients %d target %.0f/s offered %.1f/s achieved %.1f/s", o.label.c_str(),
+              o.clients, o.rate, s.offered, s.achieved);
+  std::printf("  response p50 %.1f us p99 %.1f us p99.9 %.1f us max %.1f us", pct(s.resp, 50),
+              pct(s.resp, 99), pct(s.resp, 99.9), pct(s.resp, 100));
+  std::printf(" | service p50 %.1f p99 %.1f p99.9 %.1f us | lost %llu send_fail %llu\n",
+              pct(s.svc, 50), pct(s.svc, 99), pct(s.svc, 99.9), ull(s.lost), ull(s.failures));
+}
+
+void write_percentiles(std::FILE* f, const char* name, const std::vector<std::int64_t>& v) {
+  std::fprintf(f, "  \"%s\": {\"p50\": %.3f, \"p90\": %.3f, \"p99\": %.3f, \"p99.9\": %.3f, ",
+               name, pct(v, 50), pct(v, 90), pct(v, 99), pct(v, 99.9));
+  std::fprintf(f, "\"max\": %.3f},\n", pct(v, 100));
+}
+
+void write_codes(std::FILE* f, const Summary& s) {
+  std::fprintf(f, "  \"reply_codes\": {");
+  const char* sep = "";
+  for (std::size_t c = 0; c < kNumErrorCodes; ++c) {
+    if (s.codes[c] == 0) continue;
+    std::fprintf(f, "%s\"%s\": %llu", sep,
+                 std::string(to_string(static_cast<ErrorCode>(c))).c_str(), ull(s.codes[c]));
+    sep = ", ";
+  }
+  std::fprintf(f, "},\n  \"by_command\": {");
+  sep = "";
+  for (std::size_t k = 0; k < kKinds; ++k) {
+    const auto& v = s.by_kind[k];
+    if (v.empty()) continue;
+    std::fprintf(f, "%s\"%s\": {\"n\": %zu, \"p50\": %.3f, \"p99\": %.3f, \"p99.9\": %.3f}", sep,
+                 kKindNames[k], v.size(), pct(v, 50), pct(v, 99), pct(v, 99.9));
+    sep = ", ";
+  }
+  std::fprintf(f, "},\n");
+}
+
+void write_curve(std::FILE* f, const std::vector<std::int64_t>& resp) {
+  // Percentiles on a log scale of (100 - p): 0, 5, ..., 50, then 100 - 50/1.25^k down to 99.999.
+  std::vector<double> ps;
+  for (double p = 0; p < 50; p += 5) ps.push_back(p);
+  for (double tail = 50; tail >= 0.001; tail /= 1.25) ps.push_back(100.0 - tail);
+  ps.push_back(100.0);
+  std::fprintf(f, "  \"response_percentile_curve_us\": [");
+  for (std::size_t i = 0; i < ps.size(); ++i) {
+    std::fprintf(f, "%s[%.4f, %.3f]", i ? ", " : "", ps[i], pct(resp, std::max(ps[i], 1e-9)));
+  }
+  std::fprintf(f, "],\n");
+}
+
+void write_json(const Options& o, const Summary& s, const std::string& load_start,
+                const std::string& load_end) {
+  std::FILE* f = std::fopen(o.json.c_str(), "w");
+  if (f == nullptr) {
+    std::perror(o.json.c_str());
+    return;
+  }
+  utsname u{};
+  uname(&u);
+  std::fprintf(f, "{\n  \"label\": \"%s\",\n  \"mix\": \"%s\",\n  \"endpoint\": \"%s\",\n",
+               json_escape(o.label).c_str(), o.mix.c_str(), json_escape(o.endpoint).c_str());
+  std::fprintf(f, "  \"clients\": %d,\n  \"threads\": %d,\n  \"target_rate\": %.1f,\n", o.clients,
+               o.threads, o.rate);
+  std::fprintf(f, "  \"duration_s\": %.3f,\n  \"warmup_s\": %.3f,\n", o.duration_s, o.warmup_s);
+  std::fprintf(f, "  \"sent_in_window\": %llu,\n  \"sent_total\": %llu,\n", ull(s.sent),
+               ull(s.sent_total));
+  std::fprintf(f, "  \"offered_rate\": %.3f,\n  \"achieved_rate\": %.3f,\n", s.offered,
+               s.achieved);
+  std::fprintf(f, "  \"replies_measured\": %zu,\n  \"lost\": %llu,\n", s.resp.size(),
+               ull(s.lost));
+  std::fprintf(f, "  \"send_failures\": %llu,\n  \"unmatched_replies\": %llu,\n", ull(s.failures),
+               ull(s.unmatched));
+  write_percentiles(f, "response_us", s.resp);
+  write_percentiles(f, "service_us", s.svc);
+  write_codes(f, s);
+  write_curve(f, s.resp);
+  const std::string host = std::string(u.sysname) + " " + u.nodename + " " + u.release + " " +
+                           u.version + " " + u.machine;
+  std::fprintf(f, "  \"host\": {\"uname\": \"%s\", \"nproc\": %u, ", json_escape(host).c_str(),
+               std::thread::hardware_concurrency());
+  std::fprintf(f, "\"loadavg_start\": \"%s\", \"loadavg_end\": \"%s\"}\n}\n", load_start.c_str(),
+               load_end.c_str());
+  std::fclose(f);
+}
+
 [[noreturn]] void usage() {
   std::fprintf(stderr,
                "usage: rcs_loadgen [--endpoint EP] [--clients N] [--rate REQ_PER_S] "
@@ -353,93 +471,8 @@ int main(int argc, char** argv) {
   for (auto& th : threads) th.join();
   const std::string load_end = read_first_line("/proc/loadavg");
 
-  // Merge.
-  std::vector<std::int64_t> resp, svc;
-  std::array<std::vector<std::int64_t>, kKinds> by_kind;
-  std::uint64_t sent = 0, sent_total = 0, failures = 0, lost = 0, unmatched = 0;
-  std::array<std::uint64_t, kNumErrorCodes> codes{};
-  for (const auto& r : results) {
-    for (const auto& s : r.samples) {
-      resp.push_back(s.response_ns);
-      svc.push_back(s.service_ns);
-      by_kind[static_cast<std::size_t>(s.kind)].push_back(s.response_ns);
-    }
-    sent += r.sent_in_window;
-    sent_total += r.sent_total;
-    failures += r.send_failures;
-    lost += r.lost;
-    unmatched += r.unmatched;
-    for (std::size_t c = 0; c < kNumErrorCodes; ++c) codes[c] += r.codes[c];
-  }
-  std::sort(resp.begin(), resp.end());
-  std::sort(svc.begin(), svc.end());
-  for (auto& v : by_kind) std::sort(v.begin(), v.end());
-
-  const double offered = static_cast<double>(sent) / o.duration_s;
-  const double achieved = static_cast<double>(resp.size()) / o.duration_s;
-  utsname u{};
-  uname(&u);
-  const std::string uname_str = std::string(u.sysname) + " " + u.nodename + " " + u.release + " " +
-                                u.version + " " + u.machine;
-
-  std::printf(
-      "%-16s clients %d target %.0f/s offered %.1f/s achieved %.1f/s  response p50 %.1f us p99 "
-      "%.1f us p99.9 %.1f us max %.1f us | service p50 %.1f p99 %.1f p99.9 %.1f us | lost %llu "
-      "send_fail %llu\n",
-      o.label.c_str(), o.clients, o.rate, offered, achieved, pct(resp, 50), pct(resp, 99),
-      pct(resp, 99.9), pct(resp, 100), pct(svc, 50), pct(svc, 99), pct(svc, 99.9),
-      static_cast<unsigned long long>(lost), static_cast<unsigned long long>(failures));
-
-  if (!o.json.empty()) {
-    std::ostringstream js;
-    js.setf(std::ios::fixed);
-    js.precision(3);
-    js << "{\n  \"label\": \"" << json_escape(o.label) << "\",\n  \"mix\": \"" << o.mix
-       << "\",\n  \"endpoint\": \"" << json_escape(o.endpoint)
-       << "\",\n  \"clients\": " << o.clients << ",\n  \"threads\": " << o.threads
-       << ",\n  \"target_rate\": " << o.rate << ",\n  \"duration_s\": " << o.duration_s
-       << ",\n  \"warmup_s\": " << o.warmup_s << ",\n  \"sent_in_window\": " << sent
-       << ",\n  \"sent_total\": " << sent_total << ",\n  \"offered_rate\": " << offered
-       << ",\n  \"achieved_rate\": " << achieved << ",\n  \"replies_measured\": " << resp.size()
-       << ",\n  \"lost\": " << lost << ",\n  \"send_failures\": " << failures
-       << ",\n  \"unmatched_replies\": " << unmatched
-       << ",\n  \"response_us\": {\"p50\": " << pct(resp, 50) << ", \"p90\": " << pct(resp, 90)
-       << ", \"p99\": " << pct(resp, 99) << ", \"p99.9\": " << pct(resp, 99.9)
-       << ", \"max\": " << pct(resp, 100) << "},\n  \"service_us\": {\"p50\": " << pct(svc, 50)
-       << ", \"p90\": " << pct(svc, 90) << ", \"p99\": " << pct(svc, 99)
-       << ", \"p99.9\": " << pct(svc, 99.9) << ", \"max\": " << pct(svc, 100) << "},\n";
-    js << "  \"reply_codes\": {";
-    bool first = true;
-    for (std::size_t c = 0; c < kNumErrorCodes; ++c) {
-      if (codes[c] == 0) continue;
-      js << (first ? "" : ", ") << "\"" << to_string(static_cast<ErrorCode>(c))
-         << "\": " << codes[c];
-      first = false;
-    }
-    js << "},\n  \"by_command\": {";
-    first = true;
-    for (std::uint8_t k = 0; k < kKinds; ++k) {
-      if (by_kind[k].empty()) continue;
-      js << (first ? "" : ", ") << "\"" << kKindNames[k] << "\": {\"n\": " << by_kind[k].size()
-         << ", \"p50\": " << pct(by_kind[k], 50) << ", \"p99\": " << pct(by_kind[k], 99)
-         << ", \"p99.9\": " << pct(by_kind[k], 99.9) << "}";
-      first = false;
-    }
-    js << "},\n  \"response_percentile_curve_us\": [";
-    // Percentiles on a log scale of (100 - p): 0, 50, 90, 99, ... 99.999, plus max.
-    std::vector<double> ps;
-    for (double p = 0; p < 50; p += 5) ps.push_back(p);
-    for (double tail = 50; tail >= 0.001; tail /= 1.25) ps.push_back(100.0 - tail);
-    ps.push_back(100.0);
-    for (std::size_t i = 0; i < ps.size(); ++i) {
-      js << (i ? ", " : "") << "[" << std::setprecision(4) << ps[i] << ", " << std::setprecision(3)
-         << pct(resp, std::max(ps[i], 1e-9)) << "]";
-    }
-    js << "],\n  \"host\": {\"uname\": \"" << json_escape(uname_str)
-       << "\", \"nproc\": " << std::thread::hardware_concurrency() << ", \"loadavg_start\": \""
-       << load_start << "\", \"loadavg_end\": \"" << load_end << "\"}\n}\n";
-    std::ofstream f(o.json);
-    f << js.str();
-  }
-  return lost == 0 && failures == 0 ? 0 : 4;
+  const Summary s = merge(results, o.duration_s);
+  print_line(o, s);
+  if (!o.json.empty()) write_json(o, s, load_start, load_end);
+  return s.lost == 0 && s.failures == 0 ? 0 : 4;
 }
