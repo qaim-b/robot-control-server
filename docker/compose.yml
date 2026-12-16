@@ -3,9 +3,11 @@
 # Three services, all on the shared dev image (robotics-dev:mujoco-4.1.0) with the repo mounted
 # and build trees in the "robotics-build" volume (never in the repo):
 #   plant   MuJoCo UR5e plant process           STUB until M3 (needs arm-motion-control)
-#   server  rcs_server: RT loop (M1); API in M4  runs now
+#   server  rcs_server: RT loop + FakeDriver +  runs now, with docker/rcs_server.conf
+#           safety + /metrics :9100 + binary    (scripted demo client inside; API in M4)
+#           log
 #   client  rcs_loadgen / demo client           STUB until M4
-# M7 replaces the dev image with dedicated server and plant images.
+# TODO(M7, later): dedicated server and plant images instead of the dev image.
 name: rcs
 
 x-dev: &dev
@@ -32,15 +34,23 @@ services:
     ulimits:
       rtprio: 99
       memlock: -1
+    # Prometheus text: curl http://localhost:9100/metrics (liveness: /healthz).
+    ports: ["9100:9100"]
+    # docker compose stop sends SIGTERM: rcs_server stops the demo, the RT loop, the logger
+    # (which flushes the log) and then HTTP, and exits 0.
+    stop_grace_period: 10s
     environment:
-      RCS_SERVER_ARGS: ${RCS_SERVER_ARGS:---duration-s 10 --cpu 2}
+      # Extra flags after the config file win, e.g. RCS_SERVER_ARGS="--duration-s 30".
+      RCS_SERVER_ARGS: ${RCS_SERVER_ARGS:-}
     command:
       - bash
       - -c
       - >-
         cmake --preset release >/dev/null &&
         cmake --build --preset release --target rcs_server &&
-        exec /ws/build/robot-control-server/release/apps/rcs_server/rcs_server $${RCS_SERVER_ARGS}
+        mkdir -p /ws/build/robot-control-server/logs &&
+        exec /ws/build/robot-control-server/release/apps/rcs_server/rcs_server
+        --config docker/rcs_server.conf $${RCS_SERVER_ARGS}
 
   client:
     <<: *dev
