@@ -257,15 +257,23 @@ TEST(PlantRealTime, LinkRunsAndEachSideDetectsTheOtherStopping) {
   });
   plant_thread->start();
   server_thread->start();
-  std::this_thread::sleep_for(1000ms);
 
-  // Linked, measured, clean.
-  auto link = driver.link_stats();
-  EXPECT_GT(link.fresh_samples, 500U);
-  EXPECT_EQ(link.checksum_errors, 0U);
-  EXPECT_GT(driver.latency().round_trip.count(), 500U);
-  EXPECT_TRUE(plant.stats().link.server_link);
-  EXPECT_FALSE(plant.stats().braking);
+  // Linked, measured, clean. Wait for it instead of sleeping a fixed time: SCHED_OTHER threads on
+  // a loaded VM, or under a sanitizer, run fewer than 1000 cycles per second, and a scheduling
+  // stall can put the (non-latching) plant brake on for a few cycles at any moment.
+  auto linked = [&] {
+    return driver.link_stats().fresh_samples > 500U && driver.latency().round_trip.count() > 500U &&
+           plant.stats().link.server_link && !plant.stats().braking;
+  };
+  const auto linked_deadline = std::chrono::steady_clock::now() + 30s;
+  bool was_linked = linked();
+  while (!was_linked && std::chrono::steady_clock::now() < linked_deadline) {
+    std::this_thread::sleep_for(5ms);
+    was_linked = linked();
+  }
+  EXPECT_TRUE(was_linked) << "fresh " << driver.link_stats().fresh_samples << ", round trips "
+                          << driver.latency().round_trip.count();
+  EXPECT_EQ(driver.link_stats().checksum_errors, 0U);
 
   // The server stops writing (its loop ends; the driver object stays, so no disable message):
   // the plant must brake on its own.

@@ -25,8 +25,16 @@ if(RCS_BUILD_TESTS)
             --out "${CMAKE_CURRENT_BINARY_DIR}/stress_processes_quick.json")
   set(_fieldbus_quick bench.fieldbus.stress_threads_quick bench.fieldbus.stress_processes_quick)
   if(RCS_WITH_AMC)
+    set(_faults_experiments plant_kill,server_kill)
+    if(RCS_SANITIZE MATCHES "thread")
+      # Under TSan both 1 kHz loops overrun all the time, so the server_kill observer never sees
+      # the 100 ms of steady following it waits for. plant_kill runs the same server code
+      # (ShmDriver + ControlCycle) against a TSan-built plant child.
+      set(_faults_experiments plant_kill)
+    endif()
     add_test(NAME bench.fieldbus.faults_quick
       COMMAND rcs_fieldbus_faults --plant-bin "$<TARGET_FILE:rcs_plant>" --trials 1 --boxes 0
+              --experiments ${_faults_experiments}
               --out "${CMAKE_CURRENT_BINARY_DIR}/faults_quick.json")
     list(APPEND _fieldbus_quick bench.fieldbus.faults_quick)
     if(RCS_SANITIZE MATCHES "thread")
