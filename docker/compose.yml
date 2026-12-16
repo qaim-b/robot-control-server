@@ -2,10 +2,17 @@
 #
 # Three services, all on the shared dev image (robotics-dev:mujoco-4.1.0) with the repo mounted
 # and build trees in the "robotics-build" volume (never in the repo):
-#   plant   MuJoCo UR5e plant process           STUB until M3 (needs arm-motion-control)
-#   server  rcs_server: RT loop (M1); API in M4  runs now
+#   plant   rcs_plant: MuJoCo UR5e cell at 1 kHz, owns the shared-memory process image (M3)
+#   server  rcs_server: RT loop (M1); API in M4  runs now (fieldbus driver: see below)
 #   client  rcs_loadgen / demo client           STUB until M4
 # M7 replaces the dev image with dedicated server and plant images.
+#
+# Shared memory between containers (M3). The fieldbus process image is a POSIX shared-memory
+# object, i.e. a file in /dev/shm, and a container's /dev/shm belongs to its IPC namespace. The
+# plant declares `ipc: shareable`; the server joins it with `ipc: "service:plant"`, so both see
+# the same /dev/shm (and SysV IPC) and nothing else. The image is 640 bytes: the default 64 MB
+# /dev/shm is plenty. The server starts once the plant's healthcheck sees /dev/shm/rcs_fieldbus.
+# rcs_server still runs its FakeDriver until it gains a `--driver shm` option (ShmDriver).
 name: rcs
 
 x-dev: &dev
@@ -14,19 +21,39 @@ x-dev: &dev
   volumes:
     - ..:/ws/robot-control-server
     - robotics-build:/ws/build
+    # RCS_WITH_AMC fetches arm-motion-control (pinned commit) from this local clone.
+    - ../../arm-motion-control:/ws/arm-motion-control:ro
 
 services:
   plant:
     <<: *dev
-    # TODO(M3): build and run rcs_plant (MuJoCo UR5e stepping at 1 kHz, shared-memory fieldbus).
-    # It depends on arm-motion-control (RCS_WITH_AMC=ON), which is not wired in yet.
-    command: ["bash", "-c", "echo 'plant: stub - rcs_plant arrives in M3 (needs arm-motion-control)'"]
+    ipc: shareable
+    cap_add: [SYS_NICE]
+    ulimits:
+      rtprio: 99
+      memlock: -1
+    environment:
+      RCS_PLANT_ARGS: ${RCS_PLANT_ARGS:---boxes 12 --cpu 4 --status-every-s 10}
+    command:
+      - bash
+      - -c
+      - >-
+        cmake --preset release >/dev/null &&
+        cmake --build --preset release --target rcs_plant &&
+        exec /ws/build/robot-control-server/release/apps/rcs_plant/rcs_plant $${RCS_PLANT_ARGS}
+    healthcheck:
+      test: ["CMD", "test", "-e", "/dev/shm/rcs_fieldbus"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
+      start_period: 15m  # the first start configures and builds the release tree
 
   server:
     <<: *dev
     depends_on:
       plant:
-        condition: service_completed_successfully
+        condition: service_healthy
+    ipc: "service:plant"  # same /dev/shm as the plant: the fieldbus process image
     # SCHED_FIFO and mlockall need these; without them rcs_server falls back and logs a warning.
     cap_add: [SYS_NICE]
     ulimits:

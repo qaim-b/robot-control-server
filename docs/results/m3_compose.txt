@@ -1,0 +1,27 @@
+M3: fieldbus between two containers (docker/compose.yml). NOT a real-time measurement:
+WSL2 kernel (no PREEMPT_RT), Docker Desktop, laptop shared with other builds. 2026-12-16T10:51Z
+
+Setup: plant service (ipc: shareable) runs rcs_plant (12 boxes, cpu 4). A one-off server
+container joins it with ipc: "service:plant" and runs rcs_fieldbus_rtt (ShmDriver, cpu 2) for 5 s.
+Run from the rcs-fieldbus worktree with a test-only override that mounts the worktree at
+/ws/rcs-fieldbus-wt (its build trees were configured there):
+  docker compose -p rcs-fieldbus -f docker/compose.yml -f compose.worktree.yml up -d plant
+  docker compose -p rcs-fieldbus -f docker/compose.yml -f compose.worktree.yml run --rm --no-deps server bash -c '...rcs_fieldbus_rtt --duration-s 5 --cpu 2'
+
+Plant container: healthy after ~6 s (healthcheck: /dev/shm/rcs_fieldbus exists); HostConfig.IpcMode=shareable;
+IPC namespace of the plant's pid 1: ipc:[4026532608]
+
+--- server container output
+server container: e205bd4db24d, ipc ns ipc:[4026532608]
+total 4
+-rw-r----- 1 root root 640 Dec 16 10:51 rcs_fieldbus
+[rcs info] rt[rcs_fb_server]: period 1000000 ns, SCHED_FIFO 80, cpu 2, memory locked, 256 KiB stack prefaulted, alloc guard off
+rtt: 5.0 s, 4314 round trips, p50 999.4 us, p99 3342.3 us, max 26717.3 us; missed cycles 322, plant lost 49, checksum errors 0
+rtt-exit=0
+reads {'ok': 4453, 'not_connected': 164, 'read_failed': 0, 'write_failed': 0, 'stale': 0, 'device_fault': 54} fresh 4349 missed 322 lost 49 checksum_errors 0
+round trip us: p50 999.4 p99 3342.3 max 26717.3 (n=4314)
+
+--- plant status lines (every 10 s). The line before these, at cycles=18940, had fresh_cmds=0: the 4337
+--- fresh commands are the server container's 5 s run; after it ended the plant braked and stayed braked.
+status cycles=27877 sim_time_s=27.877 server=timeout braking=1 brakes=53 fresh_cmds=4337 stale_cycles=23541 server_timeouts=52 checksum_errors=0 wake_p99_us=2031.6 wake_max_us=24861.6 step_p50_us=151.6 step_p99_us=606.2 step_max_us=10823.0 overruns=810 mujoco_warnings=0
+status cycles=37487 sim_time_s=37.487 server=timeout braking=1 brakes=53 fresh_cmds=4337 stale_cycles=33150 server_timeouts=52 checksum_errors=0 wake_p99_us=1769.5 wake_max_us=24861.6 step_p50_us=151.6 step_p99_us=573.4 step_max_us=10823.0 overruns=990 mujoco_warnings=0
