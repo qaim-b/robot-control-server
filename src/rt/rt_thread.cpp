@@ -246,13 +246,14 @@ void RtThread::loop() noexcept {
   const ScopedRtFlag rt_flag;  // from here on, any heap allocation on this thread aborts
   std::int64_t next = now_ns() + period;
   std::uint64_t cycle = 0;
+  bool previous_overran = false;
 
   while (!stop_requested_.load(std::memory_order_relaxed)) {
     const timespec deadline = to_timespec(next);
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, nullptr) == EINTR) {
     }
     const std::int64_t wake = now_ns();
-    const CycleResult result = on_cycle_(CycleInfo{cycle, next, wake, period});
+    const CycleResult result = on_cycle_(CycleInfo{cycle, next, wake, period, previous_overran});
     const std::int64_t end = now_ns();
 
     if (cycle >= warmup) {
@@ -261,7 +262,8 @@ void RtThread::loop() noexcept {
     }
 
     next += period;
-    if (end > next) {
+    previous_overran = end > next;
+    if (previous_overran) {
       // Overrun: the body finished after the next deadline. Skip the periods we already missed
       // instead of running back-to-back catch-up cycles.
       const std::int64_t skipped = (end - next) / period + 1;

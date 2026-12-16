@@ -137,8 +137,10 @@ TEST(RtThread, CountsOverrunsAndSkipsMissedPeriods) {
   config.warmup_cycles = 5;
   std::vector<std::int64_t> scheduled(config.max_cycles, 0);
   std::vector<std::int64_t> body_end(config.max_cycles, 0);
+  std::vector<char> flagged(config.max_cycles, 0);
   RtThread rt(config, [&](const CycleInfo& info) {
     scheduled[info.cycle] = info.scheduled_ns;
+    flagged[info.cycle] = info.previous_overran ? 1 : 0;
     if (info.cycle == 20 || info.cycle == 30 || info.cycle == 40) {
       busy_wait_ns(5'000'000);  // 2.5 periods
       body_end[info.cycle] = rcs::rt::now_ns();
@@ -168,7 +170,11 @@ TEST(RtThread, CountsOverrunsAndSkipsMissedPeriods) {
   }
   for (std::size_t i = 1; i < scheduled.size(); ++i) {
     ASSERT_EQ((scheduled[i] - scheduled[0]) % period, 0) << i;
+    // CycleInfo::previous_overran is set exactly when the loop skipped periods before cycle i.
+    EXPECT_EQ(flagged[i] != 0, scheduled[i] - scheduled[i - 1] > period) << "cycle " << i;
   }
+  EXPECT_TRUE(flagged[21] != 0 && flagged[31] != 0 && flagged[41] != 0);
+  EXPECT_EQ(flagged[0], 0);
 }
 
 TEST(RtThread, SetupReportMatchesTheRealSchedulingPolicyAndCpu) {

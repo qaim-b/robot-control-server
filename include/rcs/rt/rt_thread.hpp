@@ -89,6 +89,9 @@ struct CycleInfo {
   std::int64_t scheduled_ns;  ///< intended wake-up time (CLOCK_MONOTONIC)
   std::int64_t wake_ns;       ///< actual wake-up time
   std::int64_t period_ns;
+  /// The previous cycle overran (its body ended after this cycle's original deadline, so whole
+  /// periods were skipped). The safety layer counts consecutive overruns from this (M6).
+  bool previous_overran{false};
 };
 
 enum class CycleResult { kContinue, kStop };
