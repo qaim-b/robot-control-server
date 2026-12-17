@@ -47,8 +47,8 @@ Nothing retries automatically.
 
 ## The timing tests
 
-29 ctest entries with arm-motion-control built (`RCS_WITH_AMC=ON`; counted in dev and release);
-without it the two marked (amc) are not registered:
+33 ctest entries with arm-motion-control built (`RCS_WITH_AMC=ON`; counted in dev and release);
+without it the six entries marked (amc) are not registered:
 
 | ctest entries | Why |
 |---|---|
@@ -69,6 +69,8 @@ without it the two marked (amc) are not registered:
 | `FieldbusLink.ASecondServerIsRefusedWhileTheFirstIsWriting`, `FieldbusLink.ASecondPlantIsRefusedWhileTheFirstIsWriting` (2) | the first writer, a thread writing every 1 ms, must be seen writing within the 50 ms writer check |
 | `PlantRealTime.LinkRunsAndEachSideDetectsTheOtherStopping` (amc) | plant and server on real 1 kHz RtThreads (SCHED_OTHER): > 500 round trips within 30 s, plant brake within 2 s of the server stopping |
 | `bench.fieldbus.faults_quick` (amc) | SIGKILL of the plant (and of the server, except tsan): detection within 3 cycles on the real 1 kHz ControlCycle and plant loops; at most 5 attempts per trial |
+| `JobPlannerLoop.*` (3, amc) | the planner thread on a real 1 kHz loop (FakeDriver, SCHED_OTHER): a MoveJ, a cancelled job and an unplannable job end within 120 s (planning time on a debug build), the cancel within 10 s |
+| `integration.job_e2e` (amc) | rcs_plant + rcs_server (compose configuration) + the Python client: the controller must reach MOVING within 240 s of PickPlace, the arm must be still within 2 s of EStop and Idle within 5 s of Reset, and the job of a client that stops pinging must end in Idle within 5 s |
 
 `ctest --preset <p> -N -L '^timing$'` prints the current list.
 

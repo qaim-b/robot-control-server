@@ -67,13 +67,13 @@ Example (`MoveJ`), shown as JSON:
 | `cmd` | `args` | Effect | `result` on OK |
 |---|---|---|---|
 | `MoveJ` | `q`: float[6] rad; `speed_scale`: float in (0, 1] | queue a joint-space move | `{"job_id": uint}` |
-| `MoveL` | `pose`: `{"position": float[3] m, "orientation": float[4] (w, x, y, z), unit quaternion}`; `speed_scale`: float in (0, 1] | queue a straight-line tool move | `{"job_id": uint}` |
-| `PickPlace` | `box_id`: uint in [0, 12) | queue a pick-and-place of one box | `{"job_id": uint}` |
-| `RunJob` | `box_ids`: uint[1..64], each in [0, 12), no duplicates | queue a pick-and-place job over these boxes, in order | `{"job_id": uint}` |
-| `Stop` | none | controlled stop: decelerate along the path, drop queued motions | `{}` |
+| `MoveL` | `pose`: `{"position": float[3] m, "orientation": float[4] (w, x, y, z), unit quaternion}`; `speed_scale`: float in (0, 1] | queue a straight-line tool move. `rcs_server` answers `REJECTED`: its job pipeline (M5) plans joint-space and pick-and-place jobs only | `{"job_id": uint}` |
+| `PickPlace` | `box_id`: uint in [0, `num_boxes`) | queue a pick-and-place of one item (box) | `{"job_id": uint}` |
+| `RunJob` | `box_ids`: uint[1..64], each in [0, `num_boxes`), no duplicates | queue one pick-and-place job over these items. `rcs_server` puts all of them away in one job but chooses the order itself (amc's sequencer: tallest first, deferring an item it cannot plan yet), see below | `{"job_id": uint}` |
+| `Stop` | none | controlled stop: drop queued motions; every joint decelerates within its limits so that all stop together (a joint-space stop from the current state, not yet along the planned path: `docs/notes/M6-safety.md`) | `{}` |
 | `EStop` | none | emergency stop: immediate brake, latched until `Reset`. Never `BUSY` | `{}` |
 | `Reset` | none | clear a fault or the EStop latch | `{}` |
-| `SetPayload` | `mass`: float kg in [0, 5]; `com`: float[3] m, \|com\| ≤ 0.5 | set the payload on the flange | `{}` |
+| `SetPayload` | `mass`: float kg in [0, 5]; `com`: float[3] m, \|com\| ≤ 0.5 | set the payload on the flange. `rcs_server` accepts and keeps it but does not use it: its planner and controller put each held item's own mass and inertia on the tool at the grasp and remove it at the release | `{}` |
 | `GetState` | none | read the current state | `{"state": <state map>}` |
 | `Ping` | none | liveness check and heartbeat: every `Ping` feeds the motion watchdog (M5), so a client that runs a job pings faster than the server's heartbeat timeout (100 ms by default; the demo uses 500 ms) | `{"server_time_ns": uint}` (server CLOCK_MONOTONIC) |
 
@@ -86,13 +86,37 @@ Example (`MoveJ`), shown as JSON:
 - `speed_scale` must be in (0, 1].
 - `MoveL.pose.position` must be within 1.0 m of the base, and `| |orientation| − 1 |` must be at
   most 1e-3.
-- Box ids must be in [0, 12). `RunJob` lists must be non-empty, have at most 64 entries and no
-  duplicates.
+- Box ids must be in [0, `num_boxes`): 12 by default (the stub robot of `rcs_api_demo`);
+  `rcs_server` sets it to its kitchen's item count (`--items`, 8). `RunJob` lists must be
+  non-empty, have at most 64 entries and no duplicates.
 - `SetPayload`: 0 ≤ mass ≤ 5 kg, and \|com\| ≤ 0.5 m.
 
 The message names the field, for example `args.q[2] = 3.5 rad is outside [-3.1415, 3.1415]`.
 The limits are `ValidationLimits` in `include/rcs/api/validation.hpp` and can be configured on the
 server.
+
+### Jobs on `rcs_server` (M5)
+
+`rcs_server` (with arm-motion-control, `docs/notes/M5-job-pipeline.md`) turns `MoveJ`,
+`PickPlace` and `RunJob` into jobs for its planner thread:
+
+- **Accepted** (`OK`, `job_id`): the job is queued. The queue holds 4 jobs behind the running
+  one; a fifth gets `BUSY`. Motion commands are `REJECTED` in `FAULT` and `ESTOP` ("Reset
+  first") and in `STOPPING` and `RECOVERING` ("try again when it is Idle").
+- **Running**: the state stream's `job_id` is the job's id from the moment the controller takes
+  it (`PLANNING`) until it ends; `mode` is `PLANNING` while the path is planned (whole job at
+  once), then `MOVING` for every motion, hold and suction switch, including the short waits
+  between motions when the planner is behind.
+- **Ended**: `job_id` returns to 0 and `mode` to `IDLE` (or `STOPPING`, `FAULT`, `ESTOP` if the
+  job was stopped). The outcome (done, failed with a reason, aborted) is in the server's log and
+  its job report (`--job-report`); the API has no job-status query yet.
+- **Items**: an item that is no longer on the counter (put away earlier, or moved) is skipped.
+  A job that starts with an item on the suction cup (left there by an EStop) fails; restart
+  the plant to reset the kitchen.
+- **Heartbeat**: while a job runs, some client must `Ping` faster than the server's heartbeat
+  timeout, or the controller does a controlled stop and the job is aborted (M6 watchdog). Any
+  client's `Ping` counts.
+- `Stop` and `EStop` also drop the queued jobs and cancel the running one.
 
 ## 4. Reply
 

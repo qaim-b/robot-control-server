@@ -15,47 +15,65 @@ two sides:
                                            └── /metrics :9101 (Prometheus)
 ```
 
-Until M5 wires the API into `rcs_server`, the controller behind the bridge is `rcs_api_demo`
-(the API on `StubRobot`). Nothing in the bridge depends on which one it is.
+Since M5 the controller behind the demo is `rcs_server` on the MuJoCo plant (`rcs_plant`): a
+`send_job` runs a real planned pick-and-place, and the items move in the viewer. `rcs_api_demo`
+(the API on `StubRobot`) still works behind the bridge and is what the bridge's own integration
+tests use. The bridge talks to either through the same API.
 
 ## Running the demo stack
 
-With Docker (the `demo` profile of `docker/compose.yml`; the first start builds the two release
-binaries):
+With Docker (the `demo` profile of `docker/compose.yml`: plant, server and bridge; the first
+start builds the release binaries):
 
 ```bash
-docker compose -f docker/compose.yml --profile demo up api-demo bridge
-# viewer (amc viewer worktree):  cd viewer && npm run dev
-# browser:                       http://localhost:5173/?live=ws://localhost:8765
-# metrics:                       curl http://localhost:9101/metrics
+docker compose -f docker/compose.yml --profile demo up
+# browser, hosted viewer:   https://arm-motion-control.vercel.app/?live=ws://localhost:8765
+#   or the amc viewer:      cd viewer && npm run dev, then http://localhost:5173/?live=ws://localhost:8765
+# metrics:                  curl http://localhost:9101/metrics   (rcs_server: :9100)
 ```
 
-To check a running stack without a browser: `python3 bench/bridge/check_demo_stack.py` (hello,
-states, a job, emergency stop, reset, metrics; `docs/results/bridge/compose_demo.txt`).
+The bridge accepts pages from localhost and from `https://arm-motion-control.vercel.app`
+(`--allow-origin`); the hosted page may connect to `ws://localhost` because browsers treat
+localhost as a secure context. Pick an item and **Send job**: the server plans the item's
+pick-and-place in the kitchen as it is now, and the arm and the item move. Items already on a
+shelf are skipped; restart the plant (`docker compose ... restart plant server`) to put them
+back on the counter.
 
-`RCS_DEMO_TASK_SECONDS` (default 8) sets how long one pick-and-place takes, so there is time to
-press Emergency stop while the arm is moving. `RCS_BRIDGE_ARGS` passes extra flags, e.g.
-`--allow-origin http://192.168.1.20:5173` when the viewer is not served from localhost.
+To check a running stack without a browser: `python3 bench/jobs/check_m5_demo.py` (the hosted
+viewer's Origin, hello with the item bodies, states, a whole job, an emergency stop mid-motion,
+reset, metrics; `docs/results/m5_demo_check.txt`). The M4-era checker for the stub robot is
+`bench/bridge/check_demo_stack.py`.
+
+`RCS_BRIDGE_ARGS` passes extra flags, e.g. `--allow-origin http://192.168.1.20:5173` when the
+viewer is served from another machine.
 
 Without Compose, in the dev container (`scripts/dev.sh`), from a built tree:
 
 ```bash
 B=/ws/build/robot-control-server/release
-$B/src/api/rcs_api_demo --router tcp://127.0.0.1:5555 --pub tcp://127.0.0.1:5556 --task-seconds 8 &
-$B/src/bridge/rcs_bridge --api tcp://127.0.0.1:5555 --state tcp://127.0.0.1:5556
+$B/apps/rcs_plant/rcs_plant --boxes 8 --server-tolerance 100 &
+$B/apps/rcs_server/rcs_server --driver shm --stale-tolerance 100 --heartbeat-timeout-ms 500 \
+  --api-router tcp://127.0.0.1:5555 --api-pub tcp://127.0.0.1:5556 &
+$B/src/bridge/rcs_bridge --api tcp://127.0.0.1:5555 --state tcp://127.0.0.1:5556 --item-poses \
+  --items milk_carton_00,porridge_oats_01,milk_carton_02,rice_bag_03,cracker_box_04,cracker_box_05,coffee_bag_06,cracker_box_07
 ```
+
+(or `rcs_api_demo --router tcp://127.0.0.1:5555 --pub tcp://127.0.0.1:5556` instead of the
+plant and the server, with the default `box_00..box_11` items and no `--item-poses`).
 
 `rcs_bridge --help` lists every flag. The useful ones: `--port` (default 8765, 0 = any free
 port), `--items` (the scene's pickable items, default `box_00..box_11`; the index is the API's
-`box_id`), `--scene` (the bundle URL sent in `hello`), `--stream-hz` (60), `--status-hz` (5),
-`--allow-origin` (repeatable, `*` = any), `--sndbuf` (per-viewer socket send buffer),
-`--metrics-port` (9101, -1 = off).
+`box_id`), `--item-poses` (stream the items' poses from the controller, see below),
+`--heartbeat-ms` (100, 0 = off), `--scene` (the bundle URL sent in `hello`), `--stream-hz` (60),
+`--status-hz` (5), `--allow-origin` (repeatable, `*` = any), `--sndbuf` (per-viewer socket send
+buffer), `--metrics-port` (9101, -1 = off).
 
-The 3-minute demo: open the viewer, see the arm at home and the plots running; click **Send job**
-(box): the arm moves in 3D and q/qd/tau move in the plots, the status panel says `moving` with the
-job id; click **Emergency stop**: the ack is back in about a millisecond, a stop marker appears
-on the timeline, the arm holds, the status says `estop`, and Send job is refused (`rejected`)
-until **Reset**.
+The 3-minute demo: open the viewer, see the arm at home and the plots running; pick an item and
+click **Send job**: after a short planning pause the arm moves in 3D, picks the item up by
+suction and puts it on a shelf, and q/qd/tau move in the plots; the status panel says `moving`
+with the job id. Send another and click **Emergency stop** while it moves: the ack is back in
+milliseconds, a stop marker appears on the timeline, the arm holds (an item on the cup stays
+there), the status says `estop`, and Send job is refused (`rejected`) until **Reset**.
 
 ## Design
 
@@ -219,8 +237,8 @@ know), so the viewer needs no change for any of them.
    field), and a made-up number would be worse than none. The viewer currently draws `null` as
    0%; it could hide the bar instead (noted for the viewer's owner).
 5. **No `loop` in `status`.** The API carries no loop statistics; the field is optional in the
-   viewer. When `rcs_server` serves the API (M5) and publishes its loop timing, the bridge can
-   pass it through.
+   viewer. `rcs_server` serves the API since M5 but its state messages carry no loop timing
+   (it is on its /metrics); once they do, the bridge can pass it through.
 6. **`job.item` for jobs this bridge did not send** is `"another client's job"` (a job from
    `rcs_cli` or the Python client shows up in the state stream with only an id). Job ids are
    `"J<api job id>"`.
@@ -233,9 +251,16 @@ know), so the viewer needs no change for any of them.
    `estop` is acked without a second event. An ESTOP or FAULT the bridge did not cause (e.g. a
    hardware button, or another API client) also produces an event ("Emergency stop (not sent from
    a viewer)", "Fault, code N").
-9. **Which bodies are streamed.** The 7 moving bodies of the arm and tool. The boxes are not:
-   `StubRobot` does not move them, and bodies not listed stay at the bundle's pose (FORMAT.md
-   3.1). When the controller reports item poses, they can be appended to `bodies`.
+9. **Which bodies are streamed.** The 7 moving bodies of the arm and tool, and with
+   `--item-poses` (M5) the items after them: `hello.bodies` lists the `--items` names after the
+   arm's, and each `state` appends their poses from the controller state's `items` (the plant's
+   scene, docs/protocol.md section 6), in the same order. FORMAT.md 3.1 already allows any
+   bundle body in `bodies`, so this needed no protocol change. A state with fewer item poses
+   than that (a controller without a scene) is not streamed but counted
+   (`rcs_bridge_states_without_items_total`), because the viewer would drop a message with the
+   wrong number of poses anyway. Item quaternions keep a continuous sign like the arm's.
+   Without `--item-poses` (the stub robot does not move its boxes) bodies not listed stay at
+   the bundle's pose.
 10. **`send_job` while a job is running is `busy`; in `estop`/`fault` it is `rejected`.**
     FORMAT.md: busy = "a job is running", rejected = "not allowed in this state".
 11. **`stop` when idle is `rejected`** ("nothing to stop"); FORMAT.md accepts it in `planning`
@@ -243,6 +268,14 @@ know), so the viewer needs no change for any of them.
 12. **Channel limits.** `q` limits are the API's own validation limits (the model's `jnt_range`);
     `tau` limits are the model's motor `ctrlrange` (150/150/150/28/28/28 N m); both name their
     source in `hello`.
+13. **Heartbeat (M5).** `rcs_server` stops a job when no client has pinged for its heartbeat
+   timeout (the M6 watchdog). A viewer has no such message, so the bridge pings for its
+   viewers: one `Ping` every `--heartbeat-ms` (100) while at least one viewer is connected,
+   none when the last one has gone. Closing the browser therefore stops the job it started
+   (within the server's timeout, 500 ms in the compose configuration), as a dead-man switch
+   should; with a viewer open, a job sent by another client is also kept alive. Pings use ids
+   from 2^62 up so their replies never match a viewer command, are never retried, and are
+   counted (`rcs_bridge_heartbeats_sent_total`, `rcs_bridge_heartbeat_replies_total`).
 
 ## Metrics
 
@@ -259,6 +292,8 @@ On `--metrics-port` (default 9101), in the existing registry and exporter (`rcs/
 | `rcs_bridge_commands_total{cmd,result="ack"\|"error"}` | answers by command and outcome |
 | `rcs_bridge_api_states_received_total`, `rcs_bridge_states_streamed_total` | states in from the API / frames built for viewers |
 | `rcs_bridge_api_request_retries_total`, `rcs_bridge_api_request_timeouts_total`, `rcs_bridge_api_send_failures_total`, `rcs_bridge_api_stale_replies_total` | the controller link |
+| `rcs_bridge_heartbeats_sent_total`, `rcs_bridge_heartbeat_replies_total` | the heartbeat Pings (M5) |
+| `rcs_bridge_states_without_items_total` | states not streamed for lack of item poses (`--item-poses`) |
 
 ## Testing
 
@@ -272,6 +307,7 @@ On `--metrics-port` (default 9101), in the existing registry and exporter (`rcs/
 | connection state machine, slow viewer, lingering close (socket pairs) | `tests/bridge/test_viewer_connection.cpp` |
 | fuzz properties over the seed corpus | `tests/bridge/test_fuzz_seeds.cpp` |
 | real processes: rcs_api_demo + rcs_bridge + WebSocket clients | `tests/bridge/bridge_e2e.py` (`integration.bridge_e2e`, `integration.bridge_slow_viewer`) |
+| the M5 demo stack (plant, rcs_server, bridge) from the host, hosted viewer's Origin | `bench/jobs/check_m5_demo.py` -> `docs/results/m5_demo_check.txt` |
 | fuzzing (libFuzzer, ASan + UBSan) | `tests/bridge/fuzz/fuzz_ws.cpp`, `bench/bridge/run_fuzz.sh` |
 
 Results are in `docs/results/bridge/`: `presets.txt` (every preset), `e2e_release.txt` and
@@ -282,8 +318,9 @@ Results are in `docs/results/bridge/`: `presets.txt` (every preset), `e2e_releas
 
 ## Known limits
 
-- One process serves one controller; the item list is configured, not read from the scene
-  bundle.
+- One process serves one controller; the item list is configured (`--items`), not read from
+  the scene bundle or the controller, so it must match the server's kitchen (seed 0 in compose).
+- The heartbeat is per bridge, not per viewer: any connected viewer keeps any job alive.
 - No TLS (`wss://`): run it on the cell network or behind a reverse proxy that terminates TLS.
 - No authentication beyond the Origin check: anyone who can reach port 8765 from a non-browser
   client can send commands, as anyone who can reach the API's port can today.
