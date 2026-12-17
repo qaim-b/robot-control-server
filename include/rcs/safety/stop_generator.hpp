@@ -16,8 +16,9 @@
 //
 // This is the joint-space version. Stopping *along the planned Cartesian/joint path*
 // (path-exact stopping: scale down the path parameter's speed and keep following the
-// trajectory) needs the trajectory, which arrives with the M5 job pipeline. For a motion that is
-// already a straight line in joint space (e.g. a jog) the two coincide.
+// trajectory) is not done yet: the M5 job pipeline streams the trajectory, but a Stop during a
+// job still uses this joint-space version. For a motion that is already a straight line in
+// joint space (e.g. a jog) the two coincide.
 //
 // RT-safe: start() and sample() are noexcept, allocation-free and O(joints). sample() evaluates
 // the closed form at time t, so there is no integration drift and skipped cycles are harmless.
