@@ -1,0 +1,17 @@
+M5 idle baseline: rcs_plant + rcs_server (--driver shm, job pipeline loaded, API up), no
+client, 42 s per run. Same settings as bench/jobs/run_m5.sh. WSL2, no PREEMPT_RT.
+commit: f5097f7
+
+run 0: load average before: 1.43 1.54 1.60 3/835 11
+run 0 server: final cycles=41560 state=Idle wake_p50_us=51.2 wake_p99_us=393.2 wake_max_us=23982.1 loop_p50_us=2.8 loop_p99_us=17.4 loop_max_us=3622.9 overruns=170 missed_periods=449 minor_faults=0 log_written=0 log_dropped=0 scrapes=0
+run 0 server: final_link fresh=40654 missed=906 bridged=906 plant_lost=0 device_fault_reads=0 checksum_errors=0 max_stale_streak=28 streaks_1_to_8plus=308,54,21,13,9,2,7,22
+run 0 plant: final cycles=41765 sim_time_s=41.765 server=linked braking=1 brakes=2 fresh_cmds=40819 stale_cycles=946 server_timeouts=0 checksum_errors=0 wake_p99_us=319.5 wake_max_us=28258.4 step_p50_us=106.5 step_p99_us=360.4 step_max_us=9596.5 overruns=249 mujoco_warnings=0 grasps=0 empty_grasps=0 held_item=-1
+run 1: load average before: 1.65 1.58 1.61 1/835 52
+run 1 server: final cycles=41792 state=Idle wake_p50_us=58.4 wake_p99_us=278.5 wake_max_us=15772.9 loop_p50_us=2.8 loop_p99_us=13.8 loop_max_us=860.4 overruns=90 missed_periods=220 minor_faults=0 log_written=0 log_dropped=0 scrapes=0
+run 1 server: final_link fresh=40536 missed=1256 bridged=1256 plant_lost=0 device_fault_reads=0 checksum_errors=0 max_stale_streak=13 streaks_1_to_8plus=1029,26,11,10,3,3,2,6
+run 1 plant: final cycles=42166 sim_time_s=42.166 server=linked braking=1 brakes=2 fresh_cmds=41416 stale_cycles=750 server_timeouts=0 checksum_errors=0 wake_p99_us=360.4 wake_max_us=12923.1 step_p50_us=110.6 step_p99_us=376.8 step_max_us=6260.8 overruns=116 mujoco_warnings=0 grasps=0 empty_grasps=0 held_item=-1
+run 2: load average before: 1.11 1.44 1.56 1/836 92
+run 2 server: final cycles=41917 state=Idle wake_p50_us=64.5 wake_p99_us=270.3 wake_max_us=27440.2 loop_p50_us=2.6 loop_p99_us=9.5 loop_max_us=307.6 overruns=34 missed_periods=100 minor_faults=0 log_written=0 log_dropped=0 scrapes=0
+run 2 server: final_link fresh=41619 missed=298 bridged=298 plant_lost=0 device_fault_reads=0 checksum_errors=0 max_stale_streak=51 streaks_1_to_8plus=140,19,5,5,3,2,1,1
+run 2 plant: final cycles=42205 sim_time_s=42.205 server=linked braking=1 brakes=2 fresh_cmds=41675 stale_cycles=530 server_timeouts=0 checksum_errors=0 wake_p99_us=294.9 wake_max_us=50527.6 step_p50_us=108.5 step_p99_us=327.7 step_max_us=6643.2 overruns=81 mujoco_warnings=0 grasps=0 empty_grasps=0 held_item=-1
+load average at end: 1.06 1.39 1.54 1/836 130
