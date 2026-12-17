@@ -55,6 +55,34 @@ const char* to_string(FaultCode code) noexcept {
       return "driver_write";
     case FaultCode::kOverrunStorm:
       return "overrun_storm";
+    case FaultCode::kPlantLost:
+      return "plant_lost";
+    case FaultCode::kTrajectoryUnderrun:
+      return "trajectory_underrun";
+  }
+  return "unknown";
+}
+
+const char* to_string(JobEventKind kind) noexcept {
+  switch (kind) {
+    case JobEventKind::kStarted:
+      return "started";
+    case JobEventKind::kMotionStarted:
+      return "motion_started";
+    case JobEventKind::kMotionEnded:
+      return "motion_ended";
+    case JobEventKind::kToolOn:
+      return "tool_on";
+    case JobEventKind::kToolOff:
+      return "tool_off";
+    case JobEventKind::kDone:
+      return "done";
+    case JobEventKind::kFailed:
+      return "failed";
+    case JobEventKind::kAborted:
+      return "aborted";
+    case JobEventKind::kRejected:
+      return "rejected";
   }
   return "unknown";
 }
@@ -112,8 +140,15 @@ void ControlConfig::validate() const {
   if (!(max_jog_cruise_s >= 0.0)) {
     throw std::invalid_argument("ControlConfig: max_jog_cruise_s must be >= 0");
   }
-  if (!power_of_two(request_capacity) || !power_of_two(transition_capacity)) {
+  if (!power_of_two(request_capacity) || !power_of_two(transition_capacity) ||
+      !power_of_two(job_request_capacity) || !power_of_two(event_capacity)) {
     throw std::invalid_argument("ControlConfig: ring capacities must be powers of two >= 2");
+  }
+  if (stream_chunks != 0 && !power_of_two(stream_chunks)) {
+    throw std::invalid_argument("ControlConfig: stream_chunks must be 0 or a power of two >= 2");
+  }
+  if (max_discards_per_cycle == 0) {
+    throw std::invalid_argument("ControlConfig: max_discards_per_cycle must be >= 1");
   }
   if (max_requests_per_cycle == 0) {
     throw std::invalid_argument("ControlConfig: max_requests_per_cycle must be >= 1");
@@ -163,6 +198,13 @@ struct ControlCycle::Metrics {
   obs::Gauge* tracking_error{nullptr};
   obs::Gauge* last_stop_duration{nullptr};
   obs::Gauge* last_stop_distance{nullptr};
+  // Job stream (M5).
+  obs::Counter* samples_played{nullptr};
+  obs::Counter* starved_cycles{nullptr};
+  obs::Counter* chunks_discarded{nullptr};
+  obs::Counter* events_dropped{nullptr};
+  obs::Counter* job_requests_dropped{nullptr};
+  std::array<obs::Counter*, 9> jobs{};  // indexed by JobEventKind (end kinds only)
 };
 
 ControlCycle::ControlCycle(ControlConfig config, driver::RobotDriver& driver,
@@ -173,6 +215,11 @@ ControlCycle::ControlCycle(ControlConfig config, driver::RobotDriver& driver,
       requests_(config_.request_capacity),
       transitions_(config_.transition_capacity),
       watchdog_(config_.heartbeat_timeout_ns),
+      stream_(config_.stream_chunks == 0
+                  ? nullptr
+                  : std::make_unique<motion::TrajectoryStream>(config_.stream_chunks)),
+      job_requests_(config_.job_request_capacity),
+      events_(config_.event_capacity),
       overrun_(config_.overrun_fault_limit),
       metrics_(std::make_unique<Metrics>()) {
   Metrics& m = *metrics_;
@@ -224,6 +271,22 @@ ControlCycle::ControlCycle(ControlConfig config, driver::RobotDriver& driver,
                                          "Trigger-to-standstill time of the latest stop.");
   m.last_stop_distance =
       &registry.gauge("rcs_last_stop_distance_rad", "Largest joint travel during the latest stop.");
+  m.samples_played = &registry.counter("rcs_stream_samples_total",
+                                       "Trajectory samples played from the job stream.");
+  m.starved_cycles = &registry.counter(
+      "rcs_stream_starved_cycles_total",
+      "Moving cycles of a job with no sample to play (the arm held its last, resting sample).");
+  m.chunks_discarded = &registry.counter("rcs_stream_chunks_discarded_total",
+                                         "Chunks of ended jobs dropped without playing.");
+  m.events_dropped = &registry.counter("rcs_job_events_dropped_total",
+                                       "Job events lost because the event ring was full.");
+  m.job_requests_dropped = &registry.counter("rcs_job_requests_dropped_total",
+                                             "Job requests refused because the job ring was full.");
+  for (const JobEventKind kind : {JobEventKind::kDone, JobEventKind::kFailed,
+                                  JobEventKind::kAborted, JobEventKind::kRejected}) {
+    m.jobs[idx(kind)] = &registry.counter("rcs_jobs_total", "Jobs ended, by outcome.",
+                                          {{"outcome", to_string(kind)}});
+  }
 
   registry.gauge_fn("rcs_heartbeat_age_seconds",
                     "Time since the last client heartbeat (-1 = none yet).", {}, [this] {
@@ -244,6 +307,16 @@ ControlCycle::ControlCycle(ControlConfig config, driver::RobotDriver& driver,
       .set(static_cast<double>(requests_.capacity()));
   registry.gauge("rcs_queue_capacity", obs::kQueueCapacityHelp, {{"queue", "transitions"}})
       .set(static_cast<double>(transitions_.capacity()));
+  if (stream_ != nullptr) {
+    registry.gauge_fn("rcs_queue_depth", obs::kQueueDepthHelp, {{"queue", "stream_chunks"}},
+                      [this] { return static_cast<double>(stream_->queued()); });
+    registry.gauge("rcs_queue_capacity", obs::kQueueCapacityHelp, {{"queue", "stream_chunks"}})
+        .set(static_cast<double>(stream_->capacity()));
+    registry.gauge_fn("rcs_queue_depth", obs::kQueueDepthHelp, {{"queue", "job_events"}},
+                      [this] { return static_cast<double>(event_depth()); });
+    registry.gauge("rcs_queue_capacity", obs::kQueueCapacityHelp, {{"queue", "job_events"}})
+        .set(static_cast<double>(events_.capacity()));
+  }
 
   snapshot_.store(ControlSnapshot{});
 }
@@ -259,6 +332,14 @@ bool ControlCycle::submit(const ControlRequest& request) noexcept {
     return true;
   }
   metrics_->requests_dropped->inc();
+  return false;
+}
+
+bool ControlCycle::submit_job(const JobRequest& request) noexcept {
+  if (job_requests_.try_push(request)) {
+    return true;
+  }
+  metrics_->job_requests_dropped->inc();
   return false;
 }
 
@@ -328,7 +409,42 @@ void ControlCycle::begin_stop(StopKind kind, State state, Event cause) noexcept 
   stop_active_ = true;
 }
 
+void ControlCycle::emit(JobEventKind kind, std::uint64_t job_id) noexcept {
+  JobEvent ev;
+  ev.kind = kind;
+  ev.job_id = job_id;
+  ev.motion = motion_;
+  ev.cycle = info_.cycle;
+  ev.stamp_ns = info_.scheduled_ns;
+  ev.state = machine_.state();
+  ev.q = measured_.q;
+  if (!events_.try_push(ev)) {
+    metrics_->events_dropped->inc();
+  }
+}
+
+void ControlCycle::end_job(JobEventKind kind) noexcept {
+  if (chunk_ != nullptr) {
+    stream_->release_front();  // chunk_ is the stream's front
+    chunk_ = nullptr;
+  }
+  if (metrics_->jobs[idx(kind)] != nullptr) {
+    metrics_->jobs[idx(kind)]->inc();
+  }
+  emit(kind, active_job_);
+  ended_job_ = std::max(ended_job_, active_job_);
+  streaming_ = false;
+  active_job_ = 0;
+  in_motion_ = false;
+  job_end_ = false;
+  job_failed_ = false;
+  job_outcome_ = JobEventKind::kAborted;
+}
+
 void ControlCycle::on_enter(State to, State from, Event event) noexcept {
+  if (streaming_ && to != State::kPlanning && to != State::kMoving) {
+    end_job(job_outcome_);  // kDone/kFailed if progress() set it, else kAborted
+  }
   switch (to) {
     case State::kIdle:
       hold_q_ = measured_.q;
@@ -341,8 +457,12 @@ void ControlCycle::on_enter(State to, State from, Event event) noexcept {
       watchdog_.arm(info_.wake_ns);
       break;
     case State::kMoving:
-      jog_.start(hold_q_, pending_jog_, config_.accel_limit);
       motion_start_ns_ = info_.scheduled_ns;
+      if (streaming_) {
+        emit(JobEventKind::kStarted, active_job_);
+      } else {
+        jog_.start(hold_q_, pending_jog_, config_.accel_limit);
+      }
       break;
     case State::kStopping:
       // Joint-space stop from the measured state (path-exact stopping arrives with M5).
@@ -399,16 +519,158 @@ void ControlCycle::handle_request(const ControlRequest& request) noexcept {
   }
 }
 
+void ControlCycle::handle_job_requests() noexcept {
+  for (std::uint32_t n = 0; n < config_.max_requests_per_cycle; ++n) {
+    JobRequest request;
+    if (!job_requests_.try_pop(request)) {
+      break;
+    }
+    flags_ |= obs::kFlagRequest;
+    if (request.kind == JobRequest::Kind::kDiscardUpTo) {
+      ended_job_ = std::max(ended_job_, request.job_id);
+      if (streaming_ && active_job_ <= request.job_id) {
+        // Planning -> Idle, Moving -> Stopping: on_enter ends the job as kAborted.
+        fire(Event::kStopRequested, request.job_id);
+      }
+      continue;
+    }
+    // kStart: only a fresh job, only from Idle, only with a stream.
+    bool accepted = false;
+    if (stream_ != nullptr && !streaming_ && request.job_id > ended_job_ &&
+        machine_.state() == State::kIdle) {
+      streaming_ = true;
+      active_job_ = request.job_id;
+      motion_ = 0;
+      in_motion_ = false;
+      job_end_ = false;
+      job_failed_ = false;
+      job_outcome_ = JobEventKind::kAborted;
+      accepted = fire(Event::kMoveRequested, request.job_id).accepted();
+      if (!accepted) {
+        streaming_ = false;
+        active_job_ = 0;
+      }
+    }
+    if (!accepted) {
+      metrics_->jobs[idx(JobEventKind::kRejected)]->inc();
+      emit(JobEventKind::kRejected, request.job_id);
+      ended_job_ = std::max(ended_job_, request.job_id);
+    }
+  }
+}
+
+void ControlCycle::discard_ended_chunks() noexcept {
+  // Invariant: while streaming_, active_job_ > ended_job_, so the playing chunk is never dropped.
+  for (std::uint32_t n = 0; n < config_.max_discards_per_cycle; ++n) {
+    const motion::TrajectoryChunk* front = stream_->front();
+    if (front == nullptr || front->job_id > ended_job_) {
+      return;
+    }
+    stream_->release_front();
+    metrics_->chunks_discarded->inc();
+  }
+}
+
+void ControlCycle::advance_stream() noexcept {
+  if (chunk_ == nullptr && !job_end_) {
+    const motion::TrajectoryChunk* front = stream_->front();
+    if (front != nullptr && front->job_id == active_job_) {
+      if ((front->flags & motion::kChunkJobEnd) != 0 || front->count == 0) {
+        if ((front->flags & motion::kChunkJobEnd) != 0) {
+          job_end_ = true;
+          job_failed_ = (front->flags & motion::kChunkJobFailed) != 0;
+        }
+        stream_->release_front();
+      } else {
+        chunk_ = front;
+        sample_ = 0;
+        if ((front->flags & motion::kChunkMotionStart) != 0) {
+          motion_ = front->motion;
+          in_motion_ = true;
+          emit(JobEventKind::kMotionStarted, active_job_);
+        }
+        if (front->tool != tool_) {
+          tool_ = front->tool;
+          emit(tool_ != 0 ? JobEventKind::kToolOn : JobEventKind::kToolOff, active_job_);
+        }
+        if (!(front->payload == payload_)) {
+          payload_ = front->payload;
+          if (tracker_ != nullptr) {
+            tracker_->set_payload(payload_);
+          }
+        }
+      }
+    }
+  }
+
+  if (chunk_ != nullptr) {
+    const motion::StreamSample& s = chunk_->samples[sample_];
+    setpoint_.q = s.q;
+    setpoint_.qd = s.qd;
+    setpoint_.qdd = s.qdd;
+    metrics_->samples_played->inc();
+    const std::uint32_t count =
+        std::min<std::uint32_t>(chunk_->count, static_cast<std::uint32_t>(motion::kChunkSamples));
+    if (++sample_ >= count) {
+      const bool motion_end = (chunk_->flags & motion::kChunkMotionEnd) != 0;
+      stream_->release_front();
+      chunk_ = nullptr;
+      if (motion_end) {
+        in_motion_ = false;
+        hold_q_ = setpoint_.q;  // the motion ends at rest: hold its last sample
+        emit(JobEventKind::kMotionEnded, active_job_);
+      }
+    }
+    return;
+  }
+
+  // Nothing to play: hold the last resting sample.
+  setpoint_.q = hold_q_;
+  setpoint_.qd = JointVector{};
+  setpoint_.qdd = JointVector{};
+  if (job_end_) {
+    return;  // settling before MotionDone
+  }
+  if (in_motion_) {
+    detect_fault(FaultCode::kTrajectoryUnderrun);  // the arm is moving and the reference is gone
+    return;
+  }
+  metrics_->starved_cycles->inc();
+}
+
 void ControlCycle::progress() noexcept {
   switch (machine_.state()) {
     case State::kPlanning: {
+      if (streaming_) {
+        const motion::TrajectoryChunk* front = stream_->front();
+        if (front == nullptr || front->job_id != active_job_) {
+          break;  // the planner is still working on the first motion
+        }
+        if ((front->flags & motion::kChunkJobEnd) != 0) {
+          // The job ended before its first motion: nothing to do, or the planner gave up.
+          job_outcome_ = (front->flags & motion::kChunkJobFailed) != 0 ? JobEventKind::kFailed
+                                                                       : JobEventKind::kDone;
+          stream_->release_front();
+          fire(Event::kPlanFailed, active_job_);
+          break;
+        }
+        fire(Event::kPlanReady, active_job_);
+        break;
+      }
       const motion::JogCheck check =
           motion::check_jog(pending_jog_, config_.velocity_limit, config_.max_jog_cruise_s);
       fire(check == motion::JogCheck::kOk ? Event::kPlanReady : Event::kPlanFailed);
       break;
     }
     case State::kMoving:
-      if (jog_.finished(seconds_since(motion_start_ns_)) && standstill()) {
+      if (streaming_) {
+        if (job_end_ && chunk_ == nullptr && standstill()) {
+          job_outcome_ = job_failed_ ? JobEventKind::kFailed : JobEventKind::kDone;
+          if (!fire(Event::kMotionDone, active_job_).accepted()) {
+            job_outcome_ = JobEventKind::kAborted;
+          }
+        }
+      } else if (jog_.finished(seconds_since(motion_start_ns_)) && standstill()) {
         fire(Event::kMotionDone);
       }
       break;
@@ -434,8 +696,12 @@ void ControlCycle::progress() noexcept {
 }
 
 void ControlCycle::compute_command() noexcept {
+  if (streaming_ && machine_.state() == State::kMoving) {
+    advance_stream();  // may raise kTrajectoryUnderrun (-> Fault, brake below)
+  }
   const State state = machine_.state();
   command_.seq = info_.cycle;
+  command_.tool = tool_;  // suction is kept in every state, the brake included
   if (safety::is_braking_state(state)) {
     safety::make_brake_command(config_.brake_tau_limit, command_);
     setpoint_.q = measured_.q;
@@ -445,7 +711,9 @@ void ControlCycle::compute_command() noexcept {
     return;
   }
   if (state == State::kMoving) {
-    jog_.sample(seconds_since(motion_start_ns_), setpoint_);
+    if (!streaming_) {
+      jog_.sample(seconds_since(motion_start_ns_), setpoint_);
+    }
   } else if (state == State::kStopping) {
     stop_.sample(seconds_since(stop_start_ns_), setpoint_);
   } else {  // Idle, Planning, Recovering: hold position
@@ -453,19 +721,32 @@ void ControlCycle::compute_command() noexcept {
     setpoint_.qd = JointVector{};
     setpoint_.qdd = JointVector{};
   }
-  command_.mode = driver::CommandMode::kVelocity;
-  command_.tau = JointVector{};
   command_.tau_limit = config_.tau_limit;
   double worst = 0.0;
   for (std::size_t i = 0; i < kNumJoints; ++i) {
+    worst = std::max(worst, std::abs(setpoint_.q[i] - measured_.q[i]));
+  }
+  tracking_error_ = worst;
+  if (tracker_ != nullptr && (state == State::kMoving || state == State::kStopping)) {
+    command_.mode = driver::CommandMode::kTorque;
+    command_.qd = JointVector{};
+    tracker_->compute(setpoint_, measured_, command_.tau);
+    for (std::size_t i = 0; i < kNumJoints; ++i) {
+      const double limit = config_.tau_limit[i];
+      const double tau = command_.tau[i];
+      command_.tau[i] = std::isfinite(tau) ? std::clamp(tau, -limit, limit) : 0.0;
+    }
+    return;
+  }
+  command_.mode = driver::CommandMode::kVelocity;
+  command_.tau = JointVector{};
+  for (std::size_t i = 0; i < kNumJoints; ++i) {
     const double error = setpoint_.q[i] - measured_.q[i];
-    worst = std::max(worst, std::abs(error));
     const double qd = setpoint_.qd[i] + config_.accel_feedforward_s * setpoint_.qdd[i] +
                       config_.position_gain * error;
     const double limit = config_.velocity_limit[i];
     command_.qd[i] = std::isfinite(qd) ? std::clamp(qd, -limit, limit) : 0.0;
   }
-  tracking_error_ = worst;
 }
 
 void ControlCycle::track_stop() noexcept {
@@ -517,6 +798,9 @@ void ControlCycle::publish() noexcept {
   snap.q_ref = setpoint_.q;
   snap.qd_ref = setpoint_.qd;
   snap.cmd = command_.mode == driver::CommandMode::kTorque ? command_.tau : command_.qd;
+  snap.job_id = active_job_;
+  snap.motion = motion_;
+  snap.tool = tool_;
   snapshot_.store(snap);
 
   if (logger_ != nullptr) {
@@ -547,7 +831,8 @@ rt::CycleResult ControlCycle::step(const rt::CycleInfo& info) noexcept {
   last_event_ = kNoEvent;
 
   // 1. Measure.
-  if (driver_.read(measured_) == driver::DriverResult::kOk) {
+  const driver::DriverResult read = driver_.read(measured_);
+  if (read == driver::DriverResult::kOk) {
     last_read_ok_ = true;
     read_errors_in_row_ = 0;
     if (!hold_valid_) {
@@ -559,7 +844,8 @@ rt::CycleResult ControlCycle::step(const rt::CycleInfo& info) noexcept {
     flags_ |= obs::kFlagReadError;
     metrics_->read_errors->inc();
     if (++read_errors_in_row_ == config_.read_error_limit) {
-      detect_fault(FaultCode::kDriverRead);
+      detect_fault(read == driver::DriverResult::kNotConnected ? FaultCode::kPlantLost
+                                                               : FaultCode::kDriverRead);
     }
   }
 
@@ -571,13 +857,25 @@ rt::CycleResult ControlCycle::step(const rt::CycleInfo& info) noexcept {
     detect_fault(FaultCode::kOverrunStorm);
   }
 
-  // 3. Client requests (bounded per cycle).
+  // 3. Emergency stop (any thread, outside the queues), client requests and the planner's job
+  //    requests (each bounded per cycle), then drop chunks of ended jobs (bounded).
+  const std::uint64_t estops = estop_requests_.load(std::memory_order_acquire);
+  if (estops != estop_seen_) {
+    estop_seen_ = estops;
+    flags_ |= obs::kFlagRequest;
+    metrics_->requests[idx(RequestKind::kEStop)]->inc();
+    fire(Event::kEStopPressed);
+  }
   for (std::uint32_t n = 0; n < config_.max_requests_per_cycle; ++n) {
     ControlRequest request;
     if (!requests_.try_pop(request)) {
       break;
     }
     handle_request(request);
+  }
+  if (stream_ != nullptr) {
+    handle_job_requests();
+    discard_ended_chunks();
   }
 
   // 4. Heartbeat (armed only while Planning/Moving).

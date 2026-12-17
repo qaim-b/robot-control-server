@@ -286,7 +286,7 @@ TEST_F(PlantSim, ControlCycleFaultsTwoCyclesAfterThePlantStops) {
     ++cycles;
   }
   EXPECT_EQ(cycles, 2) << "1 bridged missed cycle, then plant lost";
-  EXPECT_EQ(control.snapshot().fault, rcs::control::FaultCode::kDriverRead);
+  EXPECT_EQ(control.snapshot().fault, rcs::control::FaultCode::kPlantLost);
   EXPECT_FALSE(driver_->status().connected);
   EXPECT_EQ(driver_->status().last_read, DriverResult::kNotConnected);
 }

@@ -17,17 +17,35 @@
 // allocation guard armed.
 //
 // Threads:
-//   RT thread         step()
-//   one client thread submit() (single producer of the request ring) and heartbeat()
-//                     (heartbeat() is also safe from other threads)
+//   RT thread          step()
+//   one client thread  submit() (single producer of the request ring) and heartbeat()
+//                      (heartbeat() is also safe from other threads)
+//   any thread         request_estop(): a counter, outside every queue
+//   one planner thread submit_job(), poll_event(), stream()->acquire()/publish() (M5)
 //   one monitor thread poll_transition() (single consumer of the transition ring)
-//   any thread        snapshot(), last_stop(), state(), metrics rendering
+//   any thread         snapshot(), last_stop(), state(), metrics rendering
 //
-// Motion source: until M5 streams planned trajectories, a Move request carries a JogRequest
-// (motion/jog.hpp). "Planning" is then just validation against the velocity limits, done in one
-// cycle. The output is a velocity command (CommandMode::kVelocity) with position feedback
-//   qd_cmd = qd_ref + accel_feedforward_s * qdd_ref + position_gain * (q_ref - q)
-// clamped to the velocity limits. M5 replaces this with computed-torque control in torque mode.
+// Motion sources:
+//   - Jog (M6, motion/jog.hpp): a Move request carries a JogRequest. "Planning" is a one-cycle
+//     validation against the velocity limits.
+//   - Job (M5): the planner thread sends JobRequest::kStart (-> MoveRequested, Planning), then
+//     streams the job's 1 kHz samples through the TrajectoryStream (motion/trajectory_stream.hpp).
+//     The first chunk of the job ends Planning (PlanReady); each Moving cycle plays one sample;
+//     the job's end marker, once the arm is at rest, gives MotionDone. With no sample available
+//     the arm holds the last one: an idle gap if that sample was at rest (between motions),
+//     FaultCode::kTrajectoryUnderrun if it was not. Every step of a job is reported back on the
+//     event ring (JobEvent). A Stop, EStop, fault or lost heartbeat ends the job (kAborted); its
+//     chunks still queued are dropped, a few per cycle.
+// Output:
+//   - with a TorqueTracker (set_tracker), Moving and Stopping are torque commands from the
+//     tracker (computed torque, M5);
+//   - otherwise, and always in Idle/Planning/Recovering, a velocity command (CommandMode::
+//     kVelocity) with position feedback
+//       qd_cmd = qd_ref + accel_feedforward_s * qdd_ref + position_gain * (q_ref - q)
+//     clamped to the velocity limits;
+//   - the brake in Fault and EStop.
+//   The tool output (suction) follows the job's chunks and is kept in every other state, the
+//   brake included: an item on the cup stays there.
 #pragma once
 
 #include <atomic>
@@ -41,6 +59,7 @@
 #include "rcs/lockfree/spsc_ring.hpp"
 #include "rcs/motion/jog.hpp"
 #include "rcs/motion/setpoint.hpp"
+#include "rcs/motion/trajectory_stream.hpp"
 #include "rcs/rt/rt_thread.hpp"
 #include "rcs/safety/overrun_policy.hpp"
 #include "rcs/safety/state_machine.hpp"
@@ -90,6 +109,13 @@ struct ControlConfig {
   std::uint32_t max_requests_per_cycle{4};
   /// Transition ring capacity (power of two).
   std::size_t transition_capacity{256};
+  /// Job pipeline (M5): chunks in the trajectory pool (power of two), 0 = no job stream.
+  std::size_t stream_chunks{0};
+  /// Planner -> RT job request ring and RT -> planner event ring capacities (powers of two).
+  std::size_t job_request_capacity{64};
+  std::size_t event_capacity{1024};
+  /// Chunks of ended jobs dropped per cycle at most (bounded work).
+  std::uint32_t max_discards_per_cycle{8};
 
   /// Throws std::invalid_argument on a bad value.
   void validate() const;
@@ -97,13 +123,13 @@ struct ControlConfig {
 
 enum class FaultCode : std::uint8_t {
   kNone = 0,
-  kDriverRead,    ///< driver read failed read_error_limit times in a row
-  kDriverWrite,   ///< driver write failed write_error_limit times in a row
-  kOverrunStorm,  ///< overrun_fault_limit consecutive RT overruns
-  // A lost plant (M3 ShmDriver: kNotConnected) is reported as kDriverRead; there is no
-  // kPlantLost yet. M5: kCollision, kTrackingError.
+  kDriverRead,          ///< driver read failed read_error_limit times in a row
+  kDriverWrite,         ///< driver write failed write_error_limit times in a row
+  kOverrunStorm,        ///< overrun_fault_limit consecutive RT overruns
+  kPlantLost,           ///< the driver lost its link (ShmDriver: plant heartbeat stalled; M5)
+  kTrajectoryUnderrun,  ///< a job's next sample was missing while the arm was moving (M5)
 };
-inline constexpr std::size_t kFaultCodeCount = 4;
+inline constexpr std::size_t kFaultCodeCount = 6;
 [[nodiscard]] const char* to_string(FaultCode code) noexcept;
 
 enum class RequestKind : std::uint8_t { kMove = 0, kStop, kEStop, kReset };
@@ -164,6 +190,60 @@ struct StopReport {
   [[nodiscard]] double peak_speed_rad_s() const noexcept;
 };
 
+/// The torque law the RT thread runs while a job moves the arm (M5). Implemented outside this
+/// library (rcs::jobs::ComputedTorqueTracker, on arm-motion-control's dynamics model), so the
+/// control library does not depend on it. Both calls are made from the RT thread only.
+class TorqueTracker {
+ public:
+  virtual ~TorqueTracker() = default;
+  /// Joint torques that track `reference` from the measured state. noexcept, no allocation.
+  virtual void compute(const motion::Setpoint& reference, const driver::JointState& measured,
+                       JointVector& tau) noexcept = 0;
+  /// The payload the model should carry from now on (mass 0: none). noexcept, no allocation.
+  virtual void set_payload(const motion::PayloadSpec& payload) noexcept = 0;
+
+ protected:
+  TorqueTracker() = default;
+  TorqueTracker(const TorqueTracker&) = default;
+  TorqueTracker& operator=(const TorqueTracker&) = default;
+  TorqueTracker(TorqueTracker&&) = default;
+  TorqueTracker& operator=(TorqueTracker&&) = default;
+};
+
+/// Planner -> RT thread (M5).
+struct JobRequest {
+  enum class Kind : std::uint8_t {
+    kStart,        ///< start job `job_id` (MoveRequested) once Idle; its chunks follow
+    kDiscardUpTo,  ///< every job up to `job_id` is cancelled: abort it if active, drop its chunks
+  };
+  Kind kind{Kind::kStart};
+  std::uint64_t job_id{0};
+};
+
+enum class JobEventKind : std::uint8_t {
+  kStarted,        ///< Planning -> Moving: the first chunk arrived
+  kMotionStarted,  ///< first sample of a motion played
+  kMotionEnded,    ///< last sample of a motion played
+  kToolOn,         ///< suction switched on (a chunk with tool = 1 started)
+  kToolOff,        ///< suction switched off
+  kDone,           ///< the job ended normally (at rest after its end marker)
+  kFailed,         ///< the job ended at its end marker with kChunkJobFailed
+  kAborted,        ///< Stop, EStop, fault, heartbeat loss or a discard ended it early
+  kRejected,       ///< its kStart was refused (MoveRequested not accepted)
+};
+[[nodiscard]] const char* to_string(JobEventKind kind) noexcept;
+
+/// RT thread -> planner (M5).
+struct JobEvent {
+  JobEventKind kind{JobEventKind::kStarted};
+  std::uint64_t job_id{0};
+  std::uint32_t motion{0};  ///< current motion index
+  std::uint64_t cycle{0};
+  std::int64_t stamp_ns{0};                   ///< scheduled time of the cycle
+  safety::State state{safety::State::kIdle};  ///< state after the event
+  JointVector q{};                            ///< measured joint positions
+};
+
 /// State published every cycle (Seqlock): what M4's state stream will send.
 struct ControlSnapshot {
   std::uint64_t cycle{0};
@@ -180,6 +260,9 @@ struct ControlSnapshot {
   JointVector q_ref{};
   JointVector qd_ref{};
   JointVector cmd{};
+  std::uint64_t job_id{0};  ///< job in Planning/Moving, 0 = none (M5)
+  std::uint32_t motion{0};  ///< its current motion index
+  std::uint8_t tool{0};     ///< suction output
 };
 
 class ControlCycle {
@@ -203,6 +286,19 @@ class ControlCycle {
   // --- client thread --------------------------------------------------------------------------
   /// Queues a request for the RT thread. Single producer. Returns false if the ring is full.
   bool submit(const ControlRequest& request) noexcept;
+  /// Emergency stop from any thread, bypassing every queue: the next cycle fires EStopPressed.
+  void request_estop() noexcept { estop_requests_.fetch_add(1, std::memory_order_release); }
+
+  // --- planner thread (M5) --------------------------------------------------------------------
+  /// The trajectory pool, or nullptr when config.stream_chunks == 0.
+  [[nodiscard]] motion::TrajectoryStream* stream() noexcept { return stream_.get(); }
+  /// Queues a job request. Single producer. False if the ring is full.
+  bool submit_job(const JobRequest& request) noexcept;
+  /// Pops the oldest job event. Single consumer.
+  bool poll_event(JobEvent& out) noexcept { return events_.try_pop(out); }
+  /// The torque law for Moving and Stopping (nullptr: velocity commands). Set before the RT
+  /// thread starts; the tracker must outlive this object.
+  void set_tracker(TorqueTracker* tracker) noexcept { tracker_ = tracker; }
   /// Records a client heartbeat now. Any thread.
   void heartbeat() noexcept { watchdog_.beat(); }
   /// Records a heartbeat at a given CLOCK_MONOTONIC time (simulated-time tests).
@@ -213,6 +309,10 @@ class ControlCycle {
   bool poll_transition(TransitionRecord& out) noexcept { return transitions_.try_pop(out); }
 
   // --- any thread -----------------------------------------------------------------------------
+  [[nodiscard]] std::size_t job_request_depth() const noexcept {
+    return job_requests_.size_approx();
+  }
+  [[nodiscard]] std::size_t event_depth() const noexcept { return events_.size_approx(); }
   [[nodiscard]] safety::State state() const noexcept {
     return state_pub_.load(std::memory_order_relaxed);
   }
@@ -235,6 +335,11 @@ class ControlCycle {
   void progress() noexcept;
   void compute_command() noexcept;
   void begin_stop(StopKind kind, safety::State state, safety::Event cause) noexcept;
+  void handle_job_requests() noexcept;
+  void discard_ended_chunks() noexcept;
+  void advance_stream() noexcept;
+  void end_job(JobEventKind kind) noexcept;
+  void emit(JobEventKind kind, std::uint64_t job_id) noexcept;
   void track_stop() noexcept;
   void publish() noexcept;
   [[nodiscard]] bool standstill() const noexcept;
@@ -253,6 +358,11 @@ class ControlCycle {
   lockfree::Seqlock<StopReport> last_stop_;
   std::atomic<safety::State> state_pub_{safety::State::kIdle};
   safety::HeartbeatWatchdog watchdog_;
+  std::atomic<std::uint64_t> estop_requests_{0};
+  std::unique_ptr<motion::TrajectoryStream> stream_;
+  lockfree::SpscRing<JobRequest> job_requests_;
+  lockfree::SpscRing<JobEvent> events_;
+  TorqueTracker* tracker_{nullptr};
 
   // RT-thread state.
   safety::StateMachine machine_;
@@ -281,6 +391,21 @@ class ControlCycle {
   std::uint8_t last_event_{0xFF};
   safety::State published_state_{safety::State::kIdle};
   double tracking_error_{0.0};
+  std::uint64_t estop_seen_{0};
+
+  // Job stream (M5), RT thread only.
+  bool streaming_{false};        ///< the motion in Planning/Moving is a job (else a jog)
+  std::uint64_t active_job_{0};  ///< the job in Planning/Moving, 0 = none
+  std::uint64_t ended_job_{0};   ///< every job id up to this one is over
+  const motion::TrajectoryChunk* chunk_{nullptr};  ///< playing (the stream's front)
+  std::uint32_t sample_{0};                        ///< next sample in chunk_
+  std::uint32_t motion_{0};
+  bool in_motion_{false};  ///< a motion started and its last sample is not played yet
+  bool job_end_{false};    ///< the end marker was consumed
+  bool job_failed_{false};
+  JobEventKind job_outcome_{JobEventKind::kAborted};  ///< how the job ends if it leaves Moving
+  std::uint8_t tool_{0};
+  motion::PayloadSpec payload_{};
 
   // Pointers to the registry's metric objects (defined in the .cpp; registered in the ctor).
   std::unique_ptr<Metrics> metrics_;
