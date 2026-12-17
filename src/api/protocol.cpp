@@ -1,5 +1,6 @@
 #include "rcs/api/protocol.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace rcs::api {
@@ -31,6 +32,17 @@ static_assert(static_cast<std::size_t>(CommandType::kPing) == 9);
 bool same_array(const JointArray& a, const JointArray& b) noexcept {
   for (std::size_t i = 0; i < kNumJoints; ++i) {
     if (!(a[i] == b[i])) return false;
+  }
+  return true;
+}
+
+// The items in use (num_items of them; a.num_items == b.num_items is checked by the caller).
+bool items_equal(const RobotStateSnapshot& a, const RobotStateSnapshot& b) noexcept {
+  const std::size_t n = std::min<std::size_t>(a.num_items, kMaxStateItems);
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t k = 0; k < a.items[i].size(); ++k) {
+      if (!(a.items[i][k] == b.items[i][k])) return false;
+    }
   }
   return true;
 }
@@ -108,7 +120,8 @@ bool operator==(const Request& a, const Request& b) noexcept {
 bool operator==(const RobotStateSnapshot& a, const RobotStateSnapshot& b) noexcept {
   return a.sequence == b.sequence && a.timestamp_ns == b.timestamp_ns && a.mode == b.mode &&
          a.fault_code == b.fault_code && a.job_id == b.job_id && same_array(a.q, b.q) &&
-         same_array(a.qd, b.qd) && same_array(a.tau, b.tau);
+         same_array(a.qd, b.qd) && same_array(a.tau, b.tau) && a.num_items == b.num_items &&
+         (a.num_items == 0 || a.held_item == b.held_item) && items_equal(a, b);
 }
 bool operator==(const Reply& a, const Reply& b) noexcept {
   return a.schema_version == b.schema_version && a.id == b.id && a.code == b.code &&

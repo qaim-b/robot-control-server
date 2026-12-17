@@ -138,6 +138,11 @@ enum class RobotMode : std::uint8_t {
 inline constexpr std::uint8_t kNumRobotModes = 7;
 std::string_view to_string(RobotMode mode) noexcept;
 
+// Scene items in the state (M5, additive): the world pose of each grocery item's centre,
+// x, y, z [m] then the unit quaternion w, x, y, z.
+inline constexpr std::size_t kMaxStateItems = 16;
+using ItemPose = std::array<double, 7>;
+
 struct RobotStateSnapshot {
   std::uint64_t sequence = 0;      // sample counter of the writer (control cycle); may repeat
                                    // across reads, never on the state stream (StatePublisher)
@@ -148,6 +153,11 @@ struct RobotStateSnapshot {
   JointArray q{};                // joint positions [rad]
   JointArray qd{};               // joint velocities [rad/s]
   JointArray tau{};              // joint torques [N m]
+  // M5: the items of the plant's scene. num_items == 0 (no scene): `items` and `held_item` are
+  // not sent.
+  std::uint32_t num_items = 0;
+  std::int32_t held_item = -1;  // index of the item on the suction cup, -1 = none
+  std::array<ItemPose, kMaxStateItems> items{};
 };
 static_assert(std::is_trivially_copyable_v<RobotStateSnapshot>,
               "the RT thread publishes this through a seqlock");

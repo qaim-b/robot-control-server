@@ -62,6 +62,9 @@ TEST_F(Handler, EachCommandReachesItsBackendMethod) {
   const Reply pong = send("c", encode(8, Ping{}));
   ASSERT_TRUE(std::holds_alternative<Pong>(pong.result));
   EXPECT_GT(std::get<Pong>(pong.result).server_time_ns, 0U);
+  EXPECT_EQ(sink.heartbeats, 1) << "a Ping is a heartbeat";
+  send("c", encode(9, GetState{}));
+  EXPECT_EQ(sink.heartbeats, 1) << "GetState is not";
 }
 
 TEST_F(Handler, RetryWithSameIdIsNotExecutedTwiceAndGetsTheSameBytes) {

@@ -47,6 +47,7 @@ Reply RequestHandler::dispatch(const Request& req) {
     return r;
   }
   if (type == CommandType::kPing) {
+    sink_.heartbeat();  // the client is alive: feeds the motion watchdog (M5)
     r.result = Pong{monotonic_ns()};
     return r;
   }

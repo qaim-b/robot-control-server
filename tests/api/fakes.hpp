@@ -34,7 +34,7 @@ namespace rcs::api::test {
 // API thread is calling in.
 class FakeSink : public CommandSink {
  public:
-  std::atomic<int> submits{0}, stops{0}, estops{0}, resets{0}, payloads{0};
+  std::atomic<int> submits{0}, stops{0}, estops{0}, resets{0}, payloads{0}, heartbeats{0};
   std::atomic<bool> busy{false};    // submit() returns busy
   std::atomic<bool> reject{false};  // submit() returns invalid("rejected by fake")
   std::atomic<bool> throws{false};  // submit() throws
@@ -63,6 +63,7 @@ class FakeSink : public CommandSink {
     ++resets;
     return SubmitResult::accepted();
   }
+  void heartbeat() override { ++heartbeats; }
   SubmitResult set_payload(const SetPayload& p) override {
     ++payloads;
     std::lock_guard lock(mu_);

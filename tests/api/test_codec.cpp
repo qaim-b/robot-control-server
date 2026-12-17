@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <functional>
 #include <limits>
 
 #include "fakes.hpp"
@@ -71,6 +72,79 @@ TEST(Codec, StateRoundTrips) {
   auto d = decode_state(encode_state(s));
   ASSERT_TRUE(d) << d.error.message;
   EXPECT_EQ(*d.value, s);
+}
+
+TEST(Codec, StateWithSceneItemsRoundTrips) {
+  RobotStateSnapshot s = test::FakeState{}.snapshot();
+  s.num_items = 3;
+  s.held_item = 2;
+  s.items[0] = {0.1, 0.2, 0.3, 1.0, 0.0, 0.0, 0.0};
+  s.items[1] = {-0.5, 0.25, 0.9, 0.0, 0.0, 0.0, 1.0};
+  s.items[2] = {0.0, -0.0, 1e-9, 0.5, 0.5, 0.5, 0.5};
+  auto d = decode_state(encode_state(s));
+  ASSERT_TRUE(d) << d.error.message;
+  EXPECT_EQ(*d.value, s);
+  EXPECT_EQ(d.value->held_item, 2);
+
+  s.held_item = -1;
+  d = decode_state(encode_state(s));
+  ASSERT_TRUE(d) << d.error.message;
+  EXPECT_EQ(d.value->held_item, -1);
+
+  // Without a scene the keys are not sent: an M4 state, byte for byte.
+  RobotStateSnapshot none = test::FakeState{}.snapshot();
+  RobotStateSnapshot with_junk = none;
+  with_junk.held_item = 5;  // ignored when num_items == 0
+  EXPECT_EQ(encode_state(none), encode_state(with_junk));
+  d = decode_state(encode_state(none));
+  ASSERT_TRUE(d);
+  EXPECT_EQ(d.value->num_items, 0U);
+  EXPECT_EQ(d.value->held_item, -1);
+}
+
+TEST(Codec, MalformedSceneItemsAreRejected) {
+  // A state map with every M4 field, then `items` written by `items` and `held_item` = `held`.
+  auto state = [](const std::function<void(test::Msg&)>& items, std::int64_t held) {
+    test::Msg m;
+    m.map(3).str("schema_version").u(kSchemaVersion).str("type").str("state").str("state");
+    m.map(10).str("sequence").u(1).str("timestamp_ns").u(2).str("mode").u(0);
+    m.str("fault_code").u(0).str("job_id").u(0);
+    for (const char* key : {"q", "qd", "tau"}) {
+      m.str(key).array(6);
+      for (int j = 0; j < 6; ++j) m.d(0.0);
+    }
+    m.str("items");
+    items(m);
+    m.str("held_item").i(held);
+    return m.bytes();
+  };
+  auto pose = [](test::Msg& m) {
+    m.array(7);
+    for (int k = 0; k < 7; ++k) m.d(0.5);
+  };
+  // Well-formed first, so the cases below fail for the reason they name.
+  auto ok = decode_state(state([&](test::Msg& m) { pose(m.array(1)); }, 0));
+  ASSERT_TRUE(ok) << ok.error.message;
+  EXPECT_EQ(ok.value->num_items, 1U);
+
+  EXPECT_FALSE(decode_state(state([](test::Msg& m) { m.u(3); }, -1)));
+  EXPECT_FALSE(decode_state(state(
+      [](test::Msg& m) {
+        m.array(1).array(6);
+        for (int k = 0; k < 6; ++k) m.d(0.0);
+      },
+      -1)));
+  EXPECT_FALSE(decode_state(
+      state([](test::Msg& m) { m.array(1).array(7).d(0).d(0).d(0).str("x").d(0).d(0).d(0); },
+            -1)));
+  EXPECT_FALSE(decode_state(state(
+      [&](test::Msg& m) {
+        m.array(17);
+        for (int i = 0; i < 17; ++i) pose(m);
+      },
+      -1)));
+  EXPECT_FALSE(decode_state(state([&](test::Msg& m) { pose(m.array(1)); }, -2)));
+  EXPECT_FALSE(decode_state(state([&](test::Msg& m) { pose(m.array(1)); }, 16)));
 }
 
 // Found by libFuzzer (tests/api/fuzz/regressions/state_reply_tau_2pow64.msgpack): msgpack-cxx's

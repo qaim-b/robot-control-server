@@ -61,7 +61,9 @@ void pack_doubles(Packer& pk, const double* v, std::size_t n) {
 }
 
 void pack_state_map(Packer& pk, const RobotStateSnapshot& s) {
-  pk.pack_map(8);
+  const std::uint32_t items =
+      std::min<std::uint32_t>(s.num_items, static_cast<std::uint32_t>(kMaxStateItems));
+  pk.pack_map(items > 0 ? 10 : 8);
   pack_str(pk, "sequence");
   pk.pack_uint64(s.sequence);
   pack_str(pk, "timestamp_ns");
@@ -78,6 +80,15 @@ void pack_state_map(Packer& pk, const RobotStateSnapshot& s) {
   pack_doubles(pk, s.qd.data(), kNumJoints);
   pack_str(pk, "tau");
   pack_doubles(pk, s.tau.data(), kNumJoints);
+  if (items > 0) {  // M5, additive: only with a scene
+    pack_str(pk, "items");
+    pk.pack_array(items);
+    for (std::uint32_t i = 0; i < items; ++i) {
+      pack_doubles(pk, s.items[i].data(), s.items[i].size());
+    }
+    pack_str(pk, "held_item");
+    pk.pack_int32(s.held_item);
+  }
 }
 
 struct ArgsPacker {
@@ -369,6 +380,44 @@ bool decode_state_map(Fields& f, RobotStateSnapshot& s) {
   }
   if (mode >= kNumRobotModes) return f.fail("mode", "is not a known RobotMode");
   s.mode = static_cast<RobotMode>(mode);
+
+  // M5, optional: the scene's items and the held one.
+  const object* items = f.get("items", false);
+  if (!f.ok()) return false;
+  if (items != nullptr) {
+    if (items->type != mt::ARRAY) {
+      return f.fail("items", std::string("must be an array, got ") + type_name(*items));
+    }
+    if (items->via.array.size > kMaxStateItems) {
+      return f.fail("items", "has more than " + std::to_string(kMaxStateItems) + " entries");
+    }
+    for (std::uint32_t i = 0; i < items->via.array.size; ++i) {
+      const object& e = items->via.array.ptr[i];
+      const std::string at = "[" + std::to_string(i) + "]";
+      if (e.type != mt::ARRAY || e.via.array.size != s.items[i].size()) {
+        return f.fail("items", at + " must be an array of 7 numbers");
+      }
+      for (std::uint32_t k = 0; k < e.via.array.size; ++k) {
+        if (!Fields::to_double(e.via.array.ptr[k], s.items[i][k])) {
+          return f.fail("items", at + "[" + std::to_string(k) + "] must be a number");
+        }
+      }
+    }
+    s.num_items = items->via.array.size;
+  }
+  const object* held = f.get("held_item", false);
+  if (!f.ok()) return false;
+  if (held != nullptr) {
+    std::int64_t v = 0;
+    if (held->type == mt::POSITIVE_INTEGER && held->via.u64 < kMaxStateItems) {
+      v = static_cast<std::int64_t>(held->via.u64);
+    } else if (held->type == mt::NEGATIVE_INTEGER && held->via.i64 == -1) {
+      v = -1;
+    } else {
+      return f.fail("held_item", "must be -1 or an item index");
+    }
+    s.held_item = static_cast<std::int32_t>(v);
+  }
   return true;
 }
 

@@ -46,6 +46,8 @@ class CommandSink {
   virtual SubmitResult reset() = 0;
   // Payload attached to the flange (validated: finite, 0 <= mass <= max, |com| <= max).
   virtual SubmitResult set_payload(const SetPayload& payload) = 0;
+  // A client is alive (every Ping, M5): feeds the motion watchdog. Must not block.
+  virtual void heartbeat() {}
 };
 
 class StateSource {

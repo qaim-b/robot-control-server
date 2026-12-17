@@ -52,6 +52,10 @@ class RobotState:
     q: Tuple[float, ...]
     qd: Tuple[float, ...]
     tau: Tuple[float, ...]
+    # M5 (optional on the wire): each scene item's pose (x, y, z, qw, qx, qy, qz), and the
+    # index of the item on the suction cup (-1 = none).
+    items: Tuple[Tuple[float, ...], ...] = ()
+    held_item: int = -1
 
     @classmethod
     def from_map(cls, m: Mapping[str, Any]) -> "RobotState":
@@ -60,6 +64,9 @@ class RobotState:
             if any(len(v) != 6 for v in vecs):
                 raise ProtocolError("state vectors must have 6 elements")
             mode = m["mode"]
+            items = tuple(tuple(float(x) for x in p) for p in m.get("items", ()))
+            if any(len(p) != 7 for p in items):
+                raise ProtocolError("state items must have 7 elements")
             return cls(
                 sequence=int(m["sequence"]),
                 timestamp_ns=int(m["timestamp_ns"]),
@@ -69,6 +76,8 @@ class RobotState:
                 q=vecs[0],
                 qd=vecs[1],
                 tau=vecs[2],
+                items=items,
+                held_item=int(m.get("held_item", -1)),
             )
         except (KeyError, TypeError, ValueError) as e:
             raise ProtocolError(f"bad state map: {e}") from e
