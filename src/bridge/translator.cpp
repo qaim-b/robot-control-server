@@ -122,12 +122,13 @@ bool Translator::job_running() const {
 }
 
 void Translator::viewer_opened(ViewerId viewer, Clock::time_point now) {
-  (void)now;
+  if (viewers_++ == 0) next_heartbeat_ = now;  // the first viewer: a Ping at the next tick
   sink_.send(viewer, live::hello(cfg_.hello), MessageClass::kReliable);
   send_status(MessageClass::kReliable, viewer);
 }
 
 void Translator::viewer_closed(ViewerId viewer) {
+  if (viewers_ > 0) --viewers_;
   for (Pending& p : inflight_) {
     std::erase_if(p.waiters, [viewer](const Waiter& w) { return w.viewer == viewer; });
   }
@@ -310,6 +311,10 @@ void Translator::on_reply(Channel channel, api::ByteView bytes, Clock::time_poin
     return;
   }
   const std::uint64_t id = *d.value->id;
+  if (id >= kHeartbeatIdBase) {
+    metrics_.heartbeat_replies.inc();  // a heartbeat Ping: nothing waits for it
+    return;
+  }
   const auto it = std::find_if(inflight_.begin(), inflight_.end(), [&](const Pending& p) {
     return p.api_id == id && p.channel == channel;
   });
@@ -442,6 +447,14 @@ void Translator::stream_state() {
   if (!latest_ || offline_) return;
   const double t = timeline(latest_->timestamp_ns);
   if (have_streamed_ && (latest_->sequence <= streamed_seq_ || t <= streamed_t_)) return;
+  const std::size_t n_items = cfg_.hello.item_bodies.size();
+  if (n_items > 0 && latest_->num_items < n_items) {
+    if (latest_->sequence != items_missing_seq_) {
+      metrics_.states_without_items.inc();
+      items_missing_seq_ = latest_->sequence;
+    }
+    return;
+  }
   Ur5eKinematics::compute(latest_->q, fk_);
   // q and -q are the same rotation; keep each body's sign continuous so a viewer can interpolate
   // between consecutive frames (as the recorded bundles do).
@@ -450,10 +463,20 @@ void Translator::stream_state() {
     if (have_streamed_ && last_quat_[i].coeffs().dot(o.coeffs()) < 0.0) o.coeffs() *= -1.0;
     last_quat_[i] = o;
   }
+  for (std::size_t i = 0; i < n_items; ++i) {
+    live::ItemPose p = latest_->items[i];
+    const live::ItemPose& last = items_[i];
+    const double dot = last[3] * p[3] + last[4] * p[4] + last[5] * p[5] + last[6] * p[6];
+    if (have_streamed_ && dot < 0.0) {
+      for (std::size_t k = 3; k < 7; ++k) p[k] = -p[k];
+    }
+    items_[i] = p;
+  }
   live::StateFrame f;
   f.t = t;
   f.seq = latest_->sequence;
   f.fk = &fk_;
+  f.items = std::span<const live::ItemPose>(items_.data(), n_items);
   f.q = latest_->q;
   f.qd = latest_->qd;
   f.tau = latest_->tau;
@@ -462,6 +485,20 @@ void Translator::stream_state() {
   have_streamed_ = true;
   streamed_seq_ = latest_->sequence;
   streamed_t_ = t;
+}
+
+void Translator::send_heartbeat(Clock::time_point now) {
+  (void)now;
+  api::Request req;
+  req.id = next_heartbeat_id_++;
+  req.command = api::Ping{};
+  api::Bytes bytes;
+  api::encode_request(req, bytes);
+  if (sink_.send_request(Channel::kCommands, bytes)) {
+    metrics_.heartbeats_sent.inc();
+  } else {
+    metrics_.api_send_failures.inc();
+  }
 }
 
 void Translator::on_tick(Clock::time_point now) {
@@ -497,6 +534,12 @@ void Translator::on_tick(Clock::time_point now) {
 
   if (settling_job_ && now >= settling_until_) settling_job_.reset();
 
+  if (cfg_.heartbeat.count() > 0 && viewers_ > 0 && now >= next_heartbeat_) {
+    send_heartbeat(now);
+    next_heartbeat_ += cfg_.heartbeat;
+    if (next_heartbeat_ <= now) next_heartbeat_ = now + cfg_.heartbeat;
+  }
+
   if (now >= next_stream_) {
     stream_state();
     next_stream_ += stream_period_;
@@ -513,6 +556,7 @@ Clock::time_point Translator::next_deadline() const {
   Clock::time_point d = std::min(next_stream_, next_status_);
   for (const Pending& p : inflight_) d = std::min(d, p.deadline);
   if (settling_job_) d = std::min(d, settling_until_);
+  if (cfg_.heartbeat.count() > 0 && viewers_ > 0) d = std::min(d, next_heartbeat_);
   if (latest_ && !offline_) {
     d = std::min(
         d, latest_rx_ + duration_cast<Clock::duration>(cfg_.stale_after) + Clock::duration(1));

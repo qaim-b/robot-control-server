@@ -29,6 +29,16 @@
 // A request with no reply within request_timeout is resent with the same bytes and id (the
 // server's idempotency cache answers a duplicate from its cache), up to request_attempts sends;
 // then the viewer gets `unavailable`.
+//
+// Heartbeat (M5). The controller stops a job whose client goes quiet (its motion watchdog, fed by
+// Ping). While at least one viewer is connected the bridge sends a Ping every `heartbeat`; with
+// no viewer it stops, so closing the last viewer stops the job it started within the
+// controller's heartbeat timeout. Pings use ids from kHeartbeatIdBase up, never retried.
+//
+// Items (M5). With hello.item_bodies set, each state message carries the poses of those bodies
+// after the arm's, from the controller's state (`items`, in the same order). A state with fewer
+// item poses than that is not streamed (a viewer ignores a message with the wrong number of
+// poses anyway), and counted.
 #pragma once
 
 #include <chrono>
@@ -83,7 +93,11 @@ struct TranslatorConfig {
   double still_qd = 0.01;         // rad/s; the arm is still when every |qd| is at or below this
   std::size_t max_inflight = 32;  // controller requests waiting for a reply
   std::string api_endpoint;       // for messages only
+  // Ping the controller this often while a viewer is connected; 0 = never.
+  std::chrono::milliseconds heartbeat{0};
 };
+
+inline constexpr std::uint64_t kHeartbeatIdBase = std::uint64_t{1} << 62;
 
 struct Incoming {
   ViewerId viewer = 0;
@@ -113,6 +127,7 @@ class Translator {
   // For tests and logs.
   std::optional<api::RobotMode> mode() const;
   std::size_t inflight() const noexcept { return inflight_.size(); }
+  std::size_t viewers() const noexcept { return viewers_; }
   double timeline(std::uint64_t timestamp_ns) const;
 
  private:
@@ -143,6 +158,7 @@ class Translator {
                     bool forwarded, Clock::time_point now);
   void complete(Pending& p, const api::Reply& reply, Clock::time_point now);
   void stream_state();
+  void send_heartbeat(Clock::time_point now);
   void send_status(MessageClass cls, std::optional<ViewerId> to = {});
   std::string status_text() const;
   void check_status_change();
@@ -166,6 +182,13 @@ class Translator {
   bool have_streamed_ = false;
   std::array<Eigen::Quaterniond, Ur5eKinematics::kNumBodies> last_quat_{};
   Ur5eKinematics::Result fk_;
+  std::array<live::ItemPose, api::kMaxStateItems> items_{};  // sign-continuous item poses
+  std::uint64_t items_missing_seq_ = 0;  // last sequence counted in states_without_items
+
+  // Heartbeat.
+  std::size_t viewers_ = 0;
+  Clock::time_point next_heartbeat_{};
+  std::uint64_t next_heartbeat_id_ = kHeartbeatIdBase;
 
   // What the last status said, to send a new one when it changes.
   std::string last_status_key_;

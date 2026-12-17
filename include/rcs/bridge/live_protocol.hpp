@@ -10,11 +10,14 @@
 //   - error codes "unavailable" (the controller did not answer, or is not connected) and
 //     "internal" (the controller answered with an error that a correct bridge never causes).
 //   - status.job.progress is null: the API does not report job progress.
+// Moving items (M5) need no addition: hello.bodies lists the item bodies after the arm's, and
+// each state carries their poses after the arm's (FORMAT.md 3.1, "bodies").
 #pragma once
 
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -72,13 +75,19 @@ struct HelloInfo {
   std::string q_limits_source;
   std::array<double, 6> tau_limit{};  // symmetric torque limits; empty source = none
   std::string tau_limits_source;
+  // Bundle bodies streamed after the arm's (the grocery items, moved by the controller's
+  // plant); empty = the arm only.
+  std::vector<std::string> item_bodies;
 };
 std::string hello(const HelloInfo& info);
+
+using ItemPose = std::array<double, 7>;  // x, y, z, qw, qx, qy, qz (world frame)
 
 struct StateFrame {
   double t = 0.0;  // seconds on the bridge's timeline (see Translator)
   std::uint64_t seq = 0;
   const Ur5eKinematics::Result* fk = nullptr;
+  std::span<const ItemPose> items;  // poses of HelloInfo::item_bodies, in that order
   std::array<double, 6> q{}, qd{}, tau{};
 };
 std::string state(const StateFrame& f);

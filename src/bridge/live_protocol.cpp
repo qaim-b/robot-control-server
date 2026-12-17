@@ -94,6 +94,7 @@ std::string hello(const HelloInfo& info) {
   w.key("scene").begin_object().key("bundle").string(info.scene_bundle).end_object();
   w.key("bodies").begin_array();
   for (auto name : Ur5eKinematics::body_names()) w.string(name);
+  for (const auto& name : info.item_bodies) w.string(name);
   w.end_array();
   w.key("tool").boolean(true);
 
@@ -143,6 +144,10 @@ std::string state(const StateFrame& f) {
       w.number(b.orientation.w(), 7).number(b.orientation.x(), 7);
       w.number(b.orientation.y(), 7).number(b.orientation.z(), 7);
     }
+  }
+  for (const ItemPose& p : f.items) {
+    w.number(p[0], 6).number(p[1], 6).number(p[2], 6);
+    w.number(p[3], 7).number(p[4], 7).number(p[5], 7).number(p[6], 7);
   }
   w.end_array();
   if (f.fk != nullptr) {

@@ -50,7 +50,15 @@ BridgeMetrics::BridgeMetrics(obs::MetricsRegistry& r)
                                   "Controller requests ZeroMQ would not queue (not connected).")),
       api_stale_replies(r.counter(
           "rcs_bridge_api_stale_replies_total",
-          "Controller replies that matched no waiting request, or could not be decoded.")) {
+          "Controller replies that matched no waiting request, or could not be decoded.")),
+      heartbeats_sent(r.counter("rcs_bridge_heartbeats_sent_total",
+                                "Pings sent to the controller while a viewer is connected (they "
+                                "feed its motion watchdog).")),
+      heartbeat_replies(
+          r.counter("rcs_bridge_heartbeat_replies_total", "Replies to the heartbeat Pings.")),
+      states_without_items(r.counter(
+          "rcs_bridge_states_without_items_total",
+          "Controller states not streamed because they carry fewer item poses than hello lists.")) {
   for (std::size_t i = 0; i < live::kNumCmds; ++i) {
     const std::string cmd(live::to_string(static_cast<live::Cmd>(i)));
     command_latency[i] = &r.histogram(

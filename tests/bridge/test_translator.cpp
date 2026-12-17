@@ -542,4 +542,131 @@ TEST_F(TranslatorTest, QuaternionSignsStayContinuous) {
   EXPECT_GT(checked, 1000);
 }
 
+// ---- M5: item poses and the heartbeat ---------------------------------------------------------
+
+class KitchenTranslatorTest : public TranslatorTest {
+ protected:
+  KitchenTranslatorTest() {
+    TranslatorConfig cfg;
+    cfg.hello.server = "test";
+    cfg.hello.items = {"milk_carton_00", "rice_bag_01"};
+    cfg.hello.item_bodies = cfg.hello.items;
+    cfg.heartbeat = 100ms;
+    cfg.api_endpoint = "tcp://test:5555";
+    tr_ = std::make_unique<Translator>(cfg, sink_, metrics_);
+  }
+  api::RobotStateSnapshot with_items(RobotMode mode, double qw = 1.0) {
+    auto s = snap(mode);
+    s.num_items = 2;
+    s.held_item = 1;
+    s.items[0] = {0.4, 0.3, 0.05, qw, 0.0, 0.0, std::sqrt(1.0 - qw * qw)};
+    s.items[1] = {-0.6, 0.2, 0.22, 1.0, 0.0, 0.0, 0.0};
+    return s;
+  }
+};
+
+TEST_F(KitchenTranslatorTest, ItemBodiesFollowTheArmInHelloAndInEveryState) {
+  tr_->viewer_opened(1, now_);
+  const auto hello = sink_.of("hello");
+  ASSERT_EQ(hello.size(), 1U);
+  const auto& bodies = hello[0]->v.find("bodies")->items;
+  ASSERT_EQ(bodies.size(), 9U);
+  EXPECT_EQ(bodies[6].string, "suction_tool") << "the arm's bodies first";
+  EXPECT_EQ(bodies[7].string, "milk_carton_00");
+  EXPECT_EQ(bodies[8].string, "rice_bag_01");
+
+  tr_->on_state(with_items(RobotMode::kIdle), now_);
+  tr_->on_tick(now_);
+  const auto frames = sink_.of("state");
+  ASSERT_EQ(frames.size(), 1U);
+  const auto& poses = frames[0]->v.find("poses")->items;
+  ASSERT_EQ(poses.size(), 63U) << "7 numbers for each of the 9 bodies";
+  EXPECT_DOUBLE_EQ(poses[49].number, 0.4);
+  EXPECT_DOUBLE_EQ(poses[51].number, 0.05);
+  EXPECT_DOUBLE_EQ(poses[56].number, -0.6);
+  EXPECT_DOUBLE_EQ(poses[59].number, 1.0);
+}
+
+TEST_F(KitchenTranslatorTest, AStateWithoutTheItemsIsNotStreamedButCounted) {
+  tr_->viewer_opened(1, now_);
+  state(RobotMode::kIdle);  // no scene: num_items = 0
+  tr_->on_tick(now_);
+  advance(20ms);
+  tr_->on_tick(now_);  // the same sample again: counted once
+  EXPECT_TRUE(sink_.of("state").empty());
+  EXPECT_EQ(metrics_.states_without_items.value(), 1U);
+  EXPECT_EQ(sink_.of("status").back()->v.find("state")->string, "idle") << "status still works";
+  tr_->on_state(with_items(RobotMode::kIdle), now_);
+  advance(20ms);
+  tr_->on_tick(now_);
+  EXPECT_EQ(sink_.of("state").size(), 1U);
+}
+
+TEST_F(KitchenTranslatorTest, ItemQuaternionSignsStayContinuous) {
+  tr_->viewer_opened(1, now_);
+  tr_->on_state(with_items(RobotMode::kIdle, 0.8), now_);
+  tr_->on_tick(now_);
+  auto flipped = with_items(RobotMode::kIdle, 0.8);
+  for (std::size_t c = 3; c < 7; ++c) flipped.items[0][c] = -flipped.items[0][c];
+  tr_->on_state(flipped, now_);
+  advance(20ms);
+  tr_->on_tick(now_);
+  const auto frames = sink_.of("state");
+  ASSERT_EQ(frames.size(), 2U);
+  const auto& b = frames[1]->v.find("poses")->items;
+  EXPECT_NEAR(b[52].number, 0.8, 1e-6) << "same rotation, the previous frame's sign";
+  EXPECT_NEAR(b[55].number, 0.6, 1e-6);
+}
+
+TEST_F(KitchenTranslatorTest, PingsTheControllerOnlyWhileAViewerIsConnected) {
+  state(RobotMode::kIdle);
+  for (int ms = 0; ms < 500; ms += 10) {
+    tr_->on_tick(now_);
+    advance(10ms);
+  }
+  EXPECT_TRUE(sink_.requests.empty()) << "no viewer, no heartbeat";
+
+  tr_->viewer_opened(1, now_);
+  for (int ms = 0; ms < 1000; ms += 10) {
+    tr_->on_tick(now_);
+    advance(10ms);
+  }
+  ASSERT_GE(sink_.requests.size(), 9U);
+  ASSERT_LE(sink_.requests.size(), 11U);
+  std::uint64_t last_id = 0;
+  for (const Request& r : sink_.requests) {
+    EXPECT_TRUE(std::holds_alternative<api::Ping>(r.req.command));
+    EXPECT_EQ(r.channel, Channel::kCommands);
+    EXPECT_GE(r.req.id, kHeartbeatIdBase);
+    EXPECT_GT(r.req.id, last_id);
+    last_id = r.req.id;
+  }
+  EXPECT_EQ(metrics_.heartbeats_sent.value(), sink_.requests.size());
+  EXPECT_LE(tr_->next_deadline(), now_ + 100ms);
+
+  // Their replies are expected, not stale.
+  reply(sink_.requests.front(), api::ErrorCode::kOk);
+  EXPECT_EQ(metrics_.heartbeat_replies.value(), 1U);
+  EXPECT_EQ(metrics_.api_stale_replies.value(), 0U);
+  EXPECT_EQ(tr_->inflight(), 0U) << "pings never wait for a reply";
+
+  // A viewer command still works alongside.
+  tr_->on_state(with_items(RobotMode::kIdle), now_);
+  command(1, cmd("c1", "send_job", R"({"item":"rice_bag_01"})"));
+  const auto& job = sink_.requests.back();
+  ASSERT_TRUE(std::holds_alternative<api::PickPlace>(job.req.command));
+  EXPECT_EQ(std::get<api::PickPlace>(job.req.command).box_id, 1U);
+  EXPECT_LT(job.req.id, kHeartbeatIdBase);
+
+  tr_->viewer_closed(1);
+  sink_.clear();
+  for (int ms = 0; ms < 500; ms += 10) {
+    tr_->on_tick(now_);
+    advance(10ms);
+  }
+  for (const Request& r : sink_.requests) {
+    EXPECT_FALSE(std::holds_alternative<api::Ping>(r.req.command)) << "the last viewer left";
+  }
+}
+
 }  // namespace

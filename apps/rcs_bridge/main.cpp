@@ -2,9 +2,9 @@
 // live mode over WebSocket (amc viewer/FORMAT.md section 3). See docs/bridge.md.
 //
 //   rcs_bridge [--api EP] [--state EP] [--host H] [--port N] [--scene URL] [--items a,b,...]
-//              [--stream-hz HZ] [--status-hz HZ] [--allow-origin ORIGIN]... [--no-loopback]
-//              [--backend TEXT] [--max-viewers N] [--sndbuf BYTES]
-//              [--metrics-host H] [--metrics-port N]
+//              [--item-poses] [--heartbeat-ms MS] [--stream-hz HZ] [--status-hz HZ]
+//              [--allow-origin ORIGIN]... [--no-loopback] [--backend TEXT] [--max-viewers N]
+//              [--sndbuf BYTES] [--metrics-host H] [--metrics-port N]
 //
 // Prints "WS ws://<host>:<port>" and "METRICS http://<host>:<port>/metrics" on stdout once it
 // listens (port 0 = any free port, so a parent process can read the real one). Stops on SIGINT
@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -40,6 +41,10 @@ constexpr const char* kVersion = "rcs-bridge 0.1";
       "  --port N            WebSocket port, 0 = any         (default 8765)\n"
       "  --scene URL         hello.scene.bundle for the viewer (default data/seed0/bundle.json)\n"
       "  --items a,b,...     item names; index = box id      (default box_00,...,box_11)\n"
+      "  --item-poses        stream the items' poses from the controller's state (rcs_server\n"
+      "                      on the plant); --items must then be the bundle's body names\n"
+      "  --heartbeat-ms MS   Ping the controller this often while a viewer is connected,\n"
+      "                      0 = never (default 100; rcs_server stops a job without them)\n"
       "  --stream-hz HZ      state messages per second       (default 60)\n"
       "  --status-hz HZ      periodic status per second      (default 5)\n"
       "  --allow-origin O    also accept browser pages from O (repeatable; '*' = any)\n"
@@ -89,6 +94,8 @@ int main(int argc, char** argv) {
   long metrics_port = 9101;
   std::string backend;
   std::vector<std::string> items;
+  bool item_poses = false;
+  long heartbeat_ms = 100;
   for (int i = 0; i < 12; ++i) {
     char name[16];
     std::snprintf(name, sizeof name, "box_%02d", i);
@@ -114,6 +121,11 @@ int main(int argc, char** argv) {
       cfg.translator.hello.scene_bundle = next();
     } else if (a == "--items") {
       items = split(next());
+    } else if (a == "--item-poses") {
+      item_poses = true;
+    } else if (a == "--heartbeat-ms") {
+      heartbeat_ms = integer(next(), argv[0]);
+      if (heartbeat_ms < 0) usage(argv[0]);
     } else if (a == "--stream-hz") {
       cfg.translator.stream_hz = positive(next(), argv[0]);
     } else if (a == "--status-hz") {
@@ -142,9 +154,16 @@ int main(int argc, char** argv) {
     }
   }
   if (items.empty()) usage(argv[0]);
+  if (item_poses && items.size() > rcs::api::kMaxStateItems) {
+    std::fprintf(stderr, "rcs_bridge: --item-poses streams at most %zu items\n",
+                 rcs::api::kMaxStateItems);
+    return 2;
+  }
+  cfg.translator.heartbeat = std::chrono::milliseconds(heartbeat_ms);
 
   live::HelloInfo& hello = cfg.translator.hello;
   hello.items = items;
+  if (item_poses) hello.item_bodies = items;
   hello.server = std::string(kVersion) + (backend.empty() ? "" : " / " + backend);
   hello.channel_source = "controller state stream " + cfg.state_endpoint +
                          (backend.empty() ? std::string() : " (" + backend + ")");
@@ -196,9 +215,9 @@ int main(int argc, char** argv) {
     std::printf("METRICS http://%s:%d/metrics\n", metrics_host.c_str(), bound_metrics);
   }
   std::fflush(stdout);
-  rcs::log::info("rcs_bridge: %s, API %s, state %s, %zu items, stream %.0f Hz", kVersion,
-                 cfg.api_endpoint.c_str(), cfg.state_endpoint.c_str(), items.size(),
-                 cfg.translator.stream_hz);
+  rcs::log::info("rcs_bridge: %s, API %s, state %s, %zu items%s, stream %.0f Hz, heartbeat %ld ms",
+                 kVersion, cfg.api_endpoint.c_str(), cfg.state_endpoint.c_str(), items.size(),
+                 item_poses ? " (poses streamed)" : "", cfg.translator.stream_hz, heartbeat_ms);
 
   bridge.run(sfd);
   http.stop();
