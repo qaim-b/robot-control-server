@@ -74,7 +74,7 @@ struct Options {
   std::string plant_bin;
   std::string experiments{"plant_kill,server_kill"};
   int trials{10};
-  int boxes{12};
+  int boxes{8};
   int priority{80};
   int server_cpu{-1};
   int plant_cpu{-1};

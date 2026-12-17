@@ -31,7 +31,7 @@ else()
 endif()
 option(RCS_ALLOC_GUARD "Abort on heap allocation from real-time threads" ${_rcs_alloc_guard_default})
 
-# arm-motion-control (amc): the MuJoCo plant (M3), later the planner and controller (M5).
+# arm-motion-control (amc): the MuJoCo plant (M3), the planner, TOPP-RA and the controller (M5).
 # Fetched with FetchContent from a git repository pinned to a commit (cmake/RcsAmc.cmake).
 # RCS_WITH_AMC defaults to ON when the repository is a local path that exists (the sibling
 # checkout mounted at /ws/arm-motion-control in the dev container), OFF otherwise (CI, until it
@@ -40,7 +40,7 @@ set(RCS_AMC_GIT_REPOSITORY "/ws/arm-motion-control" CACHE STRING
     "arm-motion-control git repository: local path or URL")
 # The pin is a normal variable, so bumping it here also takes effect in existing build trees.
 # RCS_AMC_GIT_TAG_OVERRIDE (cache) builds against another commit without editing this file.
-set(_rcs_amc_pinned_tag "3ccad088175dd4b467bbca6282359741c981688c")  # M0+M1: model, FK/IK, sim
+set(_rcs_amc_pinned_tag "5a2a2da05789bf9c5c7bd993792db0bf63307a8a")  # kitchen: planning, TOPP-RA, control
 set(RCS_AMC_GIT_TAG_OVERRIDE "" CACHE STRING
     "arm-motion-control commit to build against instead of the pinned one (empty = pinned)")
 if(RCS_AMC_GIT_TAG_OVERRIDE)

@@ -44,7 +44,7 @@ services:
       rtprio: 99
       memlock: -1
     environment:
-      RCS_PLANT_ARGS: ${RCS_PLANT_ARGS:---boxes 12 --cpu 4 --status-every-s 10}
+      RCS_PLANT_ARGS: ${RCS_PLANT_ARGS:---boxes 8 --cpu 4 --status-every-s 10}
     command:
       - bash
       - -c

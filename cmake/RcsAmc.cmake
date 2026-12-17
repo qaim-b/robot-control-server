@@ -32,7 +32,8 @@ FetchContent_Declare(amc
   SYSTEM)
 FetchContent_MakeAvailable(amc)
 
-foreach(_rcs_amc_target amc::sim amc::model amc::kinematics)
+foreach(_rcs_amc_target amc::sim amc::model amc::kinematics amc::planning amc::trajectory
+                        amc::dynamics amc::control)
   if(NOT TARGET ${_rcs_amc_target})
     message(FATAL_ERROR "arm-motion-control at ${RCS_AMC_GIT_TAG} does not define ${_rcs_amc_target}")
   endif()
