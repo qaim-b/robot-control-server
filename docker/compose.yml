@@ -1,29 +1,31 @@
 # docker compose -f docker/compose.yml up
 #
-# Three services, all on the shared dev image (robotics-dev:mujoco-4.1.0) with the repo mounted
-# and build trees in the "robotics-build" volume (never in the repo):
-#   plant   rcs_plant: MuJoCo UR5e cell at 1 kHz, owns the shared-memory process image (M3)
-#   server  rcs_server: RT loop + FakeDriver +  runs now, with docker/rcs_server.conf
-#           safety + /metrics :9100 + binary    (scripted demo client inside; API in M5)
-#           log
-#   client  rcs_loadgen / demo client           STUB until M5 (rcs_server serves the API)
-#
-# The live viewer demo (profile "demo", docs/bridge.md):
-#   api-demo  rcs_api_demo: the ZeroMQ API on the stub robot, :5555 (ROUTER) and :5556 (PUB)
-#   bridge    rcs_bridge: WebSocket :8765 for the browser viewer, /metrics :9101
-# Start only those two (they share the release build tree with `server`, so do not build both
-# at once):
-#   docker compose -f docker/compose.yml --profile demo up api-demo bridge
-# then open the viewer (amc viewer, `npm run dev`) at http://localhost:5173/?live=ws://localhost:8765
-# TODO(M5): point the bridge at rcs_server once it serves the API, and drop api-demo.
+# On the shared dev image (robotics-dev:mujoco-4.1.0) with the repo mounted and build trees in
+# the "robotics-build" volume (never in the repo):
+#   plant   rcs_plant: the MuJoCo UR5e kitchen at 1 kHz (seed 0, eight grocery items); owns the
+#           shared-memory process image (M3). Builds rcs_plant, rcs_server and rcs_bridge once.
+#   server  rcs_server with docker/rcs_server.conf: RT loop + safety + the job pipeline (M5) on
+#           the plant, ZeroMQ API :5555 (ROUTER) / :5556 (PUB), /metrics :9100, binary log
+# Profile "job": one kitchen job through the API, then exit:
+#   client  bench/jobs/job_client.py (the Python client): RunJob of all eight items, pinging as
+#           the job's heartbeat, prints what it saw
+#     docker compose -f docker/compose.yml --profile job up client
+# Profile "demo": the live viewer (docs/bridge.md):
+#   bridge  rcs_bridge: WebSocket :8765 for the browser viewer, /metrics :9101; streams the arm
+#           and the items, pings the server while a viewer is connected
+#     docker compose -f docker/compose.yml --profile demo up
+#   then open https://arm-motion-control.vercel.app/?live=ws://localhost:8765 (or the amc
+#   viewer's `npm run dev` at http://localhost:5173/?live=ws://localhost:8765).
+# Restart the plant to put the items back on the counter (rcs_server re-reads the scene at the
+# start of every job).
 # TODO(M7, later): dedicated server and plant images instead of the dev image.
 #
 # Shared memory between containers (M3). The fieldbus process image is a POSIX shared-memory
 # object, i.e. a file in /dev/shm, and a container's /dev/shm belongs to its IPC namespace. The
 # plant declares `ipc: shareable`; the server joins it with `ipc: "service:plant"`, so both see
-# the same /dev/shm (and SysV IPC) and nothing else. The image is 640 bytes: the default 64 MB
-# /dev/shm is plenty. The server starts once the plant's healthcheck sees /dev/shm/rcs_fieldbus.
-# rcs_server still runs its FakeDriver until it gains a `--driver shm` option (ShmDriver).
+# the same /dev/shm (and SysV IPC) and nothing else. The image is 1664 bytes (M5: the suction
+# output and the items' poses): the default 64 MB /dev/shm is plenty. The server starts once the
+# plant's healthcheck sees /dev/shm/rcs_fieldbus.
 name: rcs
 
 x-dev: &dev
@@ -44,13 +46,14 @@ services:
       rtprio: 99
       memlock: -1
     environment:
-      RCS_PLANT_ARGS: ${RCS_PLANT_ARGS:---boxes 8 --cpu 4 --status-every-s 10}
+      # --server-tolerance matches stale-tolerance in docker/rcs_server.conf (see the note there).
+      RCS_PLANT_ARGS: ${RCS_PLANT_ARGS:---seed 0 --boxes 8 --cpu 4 --server-tolerance 100 --status-every-s 10}
     command:
       - bash
       - -c
       - >-
         cmake --preset release >/dev/null &&
-        cmake --build --preset release --target rcs_plant &&
+        cmake --build --preset release --target rcs_plant rcs_server rcs_bridge &&
         exec /ws/build/robot-control-server/release/apps/rcs_plant/rcs_plant $${RCS_PLANT_ARGS}
     healthcheck:
       test: ["CMD", "test", "-e", "/dev/shm/rcs_fieldbus"]
@@ -70,10 +73,11 @@ services:
     ulimits:
       rtprio: 99
       memlock: -1
-    # Prometheus text: curl http://localhost:9100/metrics (liveness: /healthz).
-    ports: ["9100:9100"]
-    # docker compose stop sends SIGTERM: rcs_server stops the demo, the RT loop, the logger
-    # (which flushes the log) and then HTTP, and exits 0.
+    # The ZeroMQ API (docs/protocol.md) and Prometheus text: curl http://localhost:9100/metrics
+    # (liveness: /healthz).
+    ports: ["5555:5555", "5556:5556", "9100:9100"]
+    # docker compose stop sends SIGTERM: rcs_server stops the API, the planner, the RT loop, the
+    # logger (which flushes the log) and then HTTP, and exits 0.
     stop_grace_period: 10s
     environment:
       # Extra flags after the config file win, e.g. RCS_SERVER_ARGS="--duration-s 30".
@@ -87,51 +91,40 @@ services:
         mkdir -p /ws/build/robot-control-server/logs &&
         exec /ws/build/robot-control-server/release/apps/rcs_server/rcs_server
         --config docker/rcs_server.conf $${RCS_SERVER_ARGS}
-
-  client:
-    <<: *dev
-    depends_on: [server]
-    # TODO(M5): run rcs_loadgen / the Python client against rcs_server's ZeroMQ API. The M4 API
-    # layer and its clients exist (src/api, clients/python), but rcs_server only starts the API
-    # once M5 provides the real CommandSink/StateSource; rcs_api_demo serves it against a stub.
-    command: ["bash", "-c", "echo 'client: stub - rcs_server serves the ZeroMQ API from M5'"]
-
-  api-demo:
-    <<: *dev
-    profiles: [demo]
-    # The API (src/api) on the StubRobot backend. Builds both demo binaries here, once, so the
-    # bridge (which waits for this service to be healthy) never builds concurrently with it.
-    # RCS_DEMO_TASK_SECONDS: how long one pick-and-place takes (time to press Emergency stop).
-    ports: ["5555:5555", "5556:5556"]
-    environment:
-      RCS_DEMO_TASK_SECONDS: ${RCS_DEMO_TASK_SECONDS:-8}
-    command:
-      - bash
-      - -c
-      - >-
-        cmake --preset release >/dev/null &&
-        cmake --build --preset release --target rcs_api_demo rcs_bridge &&
-        exec /ws/build/robot-control-server/release/src/api/rcs_api_demo
-        --router tcp://0.0.0.0:5555 --pub tcp://0.0.0.0:5556
-        --task-seconds $${RCS_DEMO_TASK_SECONDS}
     healthcheck:
-      # Healthy once the ROUTER accepts connections, i.e. after the build.
+      # Healthy once the API's ROUTER accepts connections (after the plant check and the kitchen).
       test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/5555"]
       interval: 2s
       timeout: 2s
       retries: 3
-      start_period: 30m
-    stop_grace_period: 10s
+      start_period: 2m
+
+  client:
+    <<: *dev
+    profiles: [job]
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      # e.g. RCS_CLIENT_ARGS="--items 3,0" or "--items all --estop-after 5 --reset"
+      RCS_CLIENT_ARGS: ${RCS_CLIENT_ARGS:---items all}
+    command:
+      - bash
+      - -c
+      - >-
+        exec python3 bench/jobs/job_client.py --router tcp://server:5555 --pub tcp://server:5556
+        --timeout 300 $${RCS_CLIENT_ARGS}
 
   bridge:
     <<: *dev
     profiles: [demo]
     depends_on:
-      api-demo:
+      server:
         condition: service_healthy
     # WebSocket for the viewer's live mode; Prometheus text at http://localhost:9101/metrics.
-    # Browser pages from localhost are allowed by default; a viewer served from elsewhere needs
+    # Browser pages from localhost and the hosted viewer are allowed; another origin needs
     # RCS_BRIDGE_ARGS="--allow-origin http://host:port".
+    # --items: the kitchen's items (seed 0), in the server's order; their poses are streamed.
     ports: ["8765:8765", "9101:9101"]
     environment:
       RCS_BRIDGE_ARGS: ${RCS_BRIDGE_ARGS:-}
@@ -142,9 +135,12 @@ services:
       - -c
       - >-
         exec /ws/build/robot-control-server/release/src/bridge/rcs_bridge
-        --api tcp://api-demo:5555 --state tcp://api-demo:5556
+        --api tcp://server:5555 --state tcp://server:5556
         --host 0.0.0.0 --port 8765 --metrics-host 0.0.0.0 --metrics-port 9101
-        --backend "stub robot (rcs_api_demo)" $${RCS_BRIDGE_ARGS}
+        --items milk_carton_00,porridge_oats_01,milk_carton_02,rice_bag_03,cracker_box_04,cracker_box_05,coffee_bag_06,cracker_box_07
+        --item-poses --heartbeat-ms 100
+        --allow-origin https://arm-motion-control.vercel.app
+        --backend "rcs_server on the MuJoCo plant" $${RCS_BRIDGE_ARGS}
 
 volumes:
   robotics-build:
