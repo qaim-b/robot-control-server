@@ -121,11 +121,16 @@ class TrajectoryStream {
     return index == nullptr ? nullptr : &pool_[*index];
   }
 
-  /// Returns the chunk from front() to the pool. Precondition: front() returned non-null.
+  /// Returns the chunk from front() to the pool. Does nothing if the queue is empty (the
+  /// precondition is that front() returned non-null).
   void release_front() noexcept {
-    const std::uint32_t index = *filled_.front();
+    const std::uint32_t* index = filled_.front();
+    if (index == nullptr) {
+      return;
+    }
+    const std::uint32_t value = *index;
     filled_.pop_front();
-    static_cast<void>(free_.try_push(index));
+    static_cast<void>(free_.try_push(value));
   }
 
   // --- any thread -----------------------------------------------------------------------------
