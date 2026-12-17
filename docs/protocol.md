@@ -75,7 +75,7 @@ Example (`MoveJ`), shown as JSON:
 | `Reset` | none | clear a fault or the EStop latch | `{}` |
 | `SetPayload` | `mass`: float kg in [0, 5]; `com`: float[3] m, \|com\| ≤ 0.5 | set the payload on the flange | `{}` |
 | `GetState` | none | read the current state | `{"state": <state map>}` |
-| `Ping` | none | liveness check and heartbeat | `{"server_time_ns": uint}` (server CLOCK_MONOTONIC) |
+| `Ping` | none | liveness check and heartbeat: every `Ping` feeds the motion watchdog (M5), so a client that runs a job pings faster than the server's heartbeat timeout (100 ms by default; the demo uses 500 ms) | `{"server_time_ns": uint}` (server CLOCK_MONOTONIC) |
 
 ### Validation (answered with `INVALID_ARGUMENT`, and the command never reaches the robot)
 
@@ -182,6 +182,8 @@ latest state.
 | `fault_code` | uint32 | 0 = no fault |
 | `job_id` | uint64 | job being executed, 0 = none |
 | `q`, `qd`, `tau` | float[6] | joint positions [rad], velocities [rad/s], torques [N·m] |
+| `items` | float[n][7], optional | M5: each item of the plant's scene, its centre's world pose: x, y, z [m], then the unit quaternion w, x, y, z. Sent only when the server has a scene (`--driver shm`); n ≤ 16, in scenario order |
+| `held_item` | int, optional | M5, with `items`: index of the item on the suction cup, -1 = none |
 
 `GetState` returns the same `state` map inside `result`. It reads the source directly and is not
 part of the stream's ordering: its `sequence` may equal that of a state message (the same sample).

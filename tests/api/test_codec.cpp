@@ -135,8 +135,7 @@ TEST(Codec, MalformedSceneItemsAreRejected) {
       },
       -1)));
   EXPECT_FALSE(decode_state(
-      state([](test::Msg& m) { m.array(1).array(7).d(0).d(0).d(0).str("x").d(0).d(0).d(0); },
-            -1)));
+      state([](test::Msg& m) { m.array(1).array(7).d(0).d(0).d(0).str("x").d(0).d(0).d(0); }, -1)));
   EXPECT_FALSE(decode_state(state(
       [&](test::Msg& m) {
         m.array(17);
