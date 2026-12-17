@@ -15,7 +15,11 @@ Run by ctest (tests/integration/CMakeLists.txt):
    counter and on the shelf where the planner put it (within 1 cm), nothing on the cup.
 3. PickPlace of the next item, EStop 0.3 s into the motion: ESTOP at once, the arm still within
    2 s, the job aborted; Reset -> IDLE.
-4. SIGTERM to the server and SIGINT to the plant: both exit 0; the plant counted one grasp per
+4. PickPlace of the third item, and the client stops pinging 0.3 s into the motion: the job
+   ends within 5 s without FAULT or ESTOP, the arm still and IDLE, the job aborted, and the
+   server's metrics count one heartbeat loss and one controlled stop. (STOPPING itself is not
+   required on the stream: the state is conflated and a stop from low speed lasts a few ms.)
+5. SIGTERM to the server and SIGINT to the plant: both exit 0; the plant counted one grasp per
    picked item and no empty grasp.
 """
 
@@ -30,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
 
@@ -48,6 +53,29 @@ def check(cond: bool, msg: str) -> None:
 
 def read_ready(path: Path) -> dict[str, str]:
     return dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+
+
+def scrape(port: str, name: str) -> float:
+    """Sum of the samples of one metric family (all label sets) from the server's /metrics."""
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=5) as resp:
+        text = resp.read().decode()
+    total, found = 0.0, False
+    for line in text.splitlines():
+        if line.startswith(name + " ") or line.startswith(name + "{"):
+            total += float(line.rsplit(" ", 1)[1])
+            found = True
+    if not found:
+        raise CheckError(f"no metric {name}")
+    return total
+
+
+def scrape_labelled(port: str, name: str, label: str) -> float:
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=5) as resp:
+        text = resp.read().decode()
+    for line in text.splitlines():
+        if line.startswith(name + "{") and label in line:
+            return float(line.rsplit(" ", 1)[1])
+    raise CheckError(f"no metric {name} with {label}")
 
 
 def main() -> int:
@@ -195,6 +223,58 @@ def main() -> int:
         r = json.loads(report.read_text().splitlines()[1])
         check(r["outcome"] == "aborted", f"EStopped job: {r['outcome']}")
         print(f"Reset -> IDLE after {time.monotonic() - t_reset:.3f} s; job {job} aborted")
+
+        # --- 4. the client goes silent mid-motion: controlled stop -------------------------------
+        item = order[2]
+        job = client.pick_place(item)
+        moving_at = None
+        t0 = time.monotonic()
+        while moving_at is None:
+            s = next(stream)
+            if s.job_id == job and s.mode == RobotMode.MOVING:
+                moving_at = time.monotonic()
+            check(time.monotonic() - t0 < args.plan_timeout, f"job {job} never reached MOVING")
+        while time.monotonic() - moving_at < 0.3:
+            next(stream)
+        losses_before = scrape(info["metrics_port"], "rcs_heartbeat_losses_total")
+        controlled_before = scrape_labelled(info["metrics_port"], "rcs_stops_total",
+                                            'kind="controlled"')
+        pinger.stop()
+        t_silent = time.monotonic()
+        stopping_at = None
+        while True:
+            s = next(stream)
+            if s.mode == RobotMode.STOPPING and stopping_at is None:
+                stopping_at = time.monotonic()
+            check(s.mode not in (RobotMode.FAULT, RobotMode.ESTOP),
+                  f"silent client: {s.mode.name}\n{server_out.read_text()[-3000:]}")
+            if s.job_id == 0 and s.mode == RobotMode.IDLE:
+                break
+            check(time.monotonic() - t_silent < 5.0,
+                  f"silent client: still {s.mode.name}, job {s.job_id}\n"
+                  f"{server_out.read_text()[-3000:]}")
+        idle_at = time.monotonic()
+        while max(abs(v) for v in s.qd) >= 0.01:
+            s = next(stream)
+            check(time.monotonic() - idle_at < 2.0,
+                  f"silent client: IDLE but max |qd| {max(abs(v) for v in s.qd):.3f}")
+        losses = scrape(info["metrics_port"], "rcs_heartbeat_losses_total") - losses_before
+        controlled = scrape_labelled(info["metrics_port"], "rcs_stops_total",
+                                     'kind="controlled"') - controlled_before
+        stop_s = scrape(info["metrics_port"], "rcs_last_stop_duration_seconds")
+        check(losses == 1, f"silent client: {losses:.0f} heartbeat losses, expected 1")
+        check(controlled == 1, f"silent client: {controlled:.0f} controlled stops, expected 1")
+        seen = (f"STOPPING seen after {stopping_at - t_silent:.3f} s" if stopping_at is not None
+                else "STOPPING not on the conflated stream")
+        print(f"job {job}: pings stopped -> IDLE after {idle_at - t_silent:.3f} s "
+              f"(heartbeat timeout 0.5 s; {seen}); 1 heartbeat loss, 1 controlled stop "
+              f"of {stop_s * 1e3:.0f} ms")
+        deadline = time.monotonic() + 10
+        while len(report.read_text().splitlines()) < 3:
+            check(time.monotonic() < deadline, "no report line for the silent client's job")
+            time.sleep(0.05)
+        r = json.loads(report.read_text().splitlines()[2])
+        check(r["outcome"] == "aborted", f"silent client's job: {r['outcome']}")
         stream.close()
     finally:
         if pinger is not None:

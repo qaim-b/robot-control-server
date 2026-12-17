@@ -365,4 +365,31 @@ TEST(JobPlannerLoop, CancelAbortsTheRunningJobAndTheNextOneStillRuns) {
   EXPECT_EQ(loop.planner().counters().failed, 0U);
 }
 
+TEST(JobPlannerLoop, AnUnplannableJobFailsAndTheArmStaysIdle) {
+  const std::string report = ::testing::TempDir() + "rcs_jobs_failed.jsonl";
+  std::remove(report.c_str());
+  PlannerConfig pc;
+  pc.report_path = report;
+  Loop loop(pc);
+  JobSpec bad = move_j(1, 0.0, 1.0);
+  bad.target[0] = 10.0;  // outside the joint limits (the API would refuse it; the planner too)
+  ASSERT_TRUE(loop.planner().enqueue(bad));
+  ASSERT_TRUE(loop.wait_for(
+      [&] {
+        const auto c = loop.planner().counters();
+        return c.done + c.failed + c.aborted > 0;
+      },
+      120.0));
+  EXPECT_EQ(loop.planner().counters().failed, 1U);
+  ASSERT_TRUE(loop.wait_for([&] { return loop.cycle().state() == State::kIdle; }, 5.0));
+  EXPECT_EQ(loop.cycle().snapshot().job_id, 0U);
+  const std::string line = read_file(report);
+  EXPECT_TRUE(contains(line, "\"outcome\":\"failed\"")) << line;
+  EXPECT_TRUE(contains(line, "no collision-free path")) << line;
+  EXPECT_TRUE(contains(line, "\"motions\":0,")) << line;
+  // The next job runs.
+  ASSERT_TRUE(loop.planner().enqueue(move_j(2, 0.2, 1.0)));
+  ASSERT_TRUE(loop.wait_for([&] { return loop.planner().counters().done == 1; }, 120.0));
+}
+
 }  // namespace
