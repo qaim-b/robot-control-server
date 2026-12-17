@@ -21,3 +21,18 @@ set_tests_properties(integration.rcs_server_metrics PROPERTIES
   LABELS "integration;smoke;timing"
   RUN_SERIAL TRUE
   TIMEOUT 180)
+
+# M5: the job pipeline end to end, with the compose configuration: rcs_plant + rcs_server
+# (--driver shm, planner, computed torque, API) + the Python client. One PickPlace to the end, one
+# EStopped mid-motion and Reset. Needs arm-motion-control (the plant and the planner).
+if(RCS_WITH_AMC)
+  add_test(NAME integration.job_e2e
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/job_e2e.py
+            --server $<TARGET_FILE:rcs_server> --plant $<TARGET_FILE:rcs_plant>
+            --repo ${PROJECT_SOURCE_DIR} ${_launcher_args})
+  # timing: wall-clock deadlines (EStop -> still within 2 s) on two 1 kHz loops.
+  set_tests_properties(integration.job_e2e PROPERTIES
+    LABELS "integration;jobs;timing"
+    RUN_SERIAL TRUE
+    TIMEOUT 900)
+endif()

@@ -4,9 +4,10 @@
 Run by ctest (tests/integration/CMakeLists.txt):
     server_smoke.py --server PATH --repo DIR [--launcher PART ...] [--replay]
 
-1. Starts rcs_server --config docker/rcs_server.conf (the compose configuration) with the
-   metrics on 127.0.0.1, an ephemeral port, a temporary log and a ready file. The scripted demo
-   client in the config drives the state machine.
+1. Starts rcs_server --config docker/rcs_server_fake.conf (the plant-less configuration:
+   FakeDriver, scripted demo client) with the metrics on 127.0.0.1, an ephemeral port, a
+   temporary log and a ready file. The scripted demo client drives the state machine. The
+   compose configuration with the plant and the job pipeline is tested by job_e2e.py.
 2. Waits for the ready file (pid, metrics port, log path), then GETs /healthz and scrapes
    /metrics twice, one second apart. Each scrape must follow the Prometheus text format
    rules (the same rules as tests/obs/prometheus_check.hpp) and carry the key series; the
@@ -204,7 +205,7 @@ def run() -> int:
     ready = work / "ready"
     log_file = work / "server.rcslog"
     out_path = work / "stdout.txt"
-    cmd = [*args.launcher, args.server, "--config", str(args.repo / "docker/rcs_server.conf"),
+    cmd = [*args.launcher, args.server, "--config", str(args.repo / "docker/rcs_server_fake.conf"),
            "--metrics-host", "127.0.0.1", "--metrics-port", "0", "--cpu", "-1",
            "--log-file", str(log_file), "--ready-file", str(ready), "--quiet"]
     print("$ " + " ".join(cmd))

@@ -2,21 +2,21 @@
 //
 // Runs, in one process:
 //   RT thread       ControlCycle at 1 kHz: driver read -> safety state machine, watchdog, overrun
-//                   policy -> command -> driver write -> metrics, snapshot, log record
-//   driver          FakeDriver (6-joint double integrator); the M3 shared-memory plant
-//                   (ShmDriver) is not wired in yet
+//                   policy -> job stream -> command (computed torque while a job moves the arm)
+//                   -> driver write -> metrics, snapshot, log record
+//   driver          --driver shm: the MuJoCo kitchen in rcs_plant over the shared-memory
+//                   fieldbus (M3, ShmDriver); --driver fake: FakeDriver (6-joint double
+//                   integrator, no items)
+//   API thread      the ZeroMQ API (M4): ROUTER requests, PUB state stream (ServerBackend)
+//   planner thread  the job pipeline (M5, JobPlanner; needs arm-motion-control): plans jobs with
+//                   amc, times them with TOPP-RA and streams 1 kHz samples to the RT thread
 //   logger thread   drains the binary log ring to --log-file
 //   HTTP threads    GET /metrics (Prometheus) and /healthz on --metrics-port
 //   main thread     logs state transitions and a status line once per second
-//   demo thread     (--demo) a scripted client: jogs, heartbeat loss, EStop/Reset, Stop
+//   demo thread     (--demo, instead of the API) a scripted client: jogs, heartbeat loss,
+//                   EStop/Reset, Stop
 // Configuration comes from flags or from --config FILE (one "key = value" per line, the keys
 // being the long option names).
-//
-// TODO(M5): serve the M4 ZeroMQ API (rcs::api::ApiServer, src/api) from this process. The API
-// layer is merged and tested, but rcs_server does not start it yet: it needs real
-// rcs::api::CommandSink and rcs::api::StateSource implementations (include/rcs/api/backend.hpp),
-// which the M5 job pipeline provides. Until then the --demo client below is what drives the
-// ControlCycle, and rcs_api_demo serves the API against a StubRobot on its own.
 #include <signal.h>
 #include <unistd.h>
 
@@ -36,14 +36,22 @@
 #include <vector>
 
 #include "demo_client.hpp"
+#include "rcs/api/server.hpp"
 #include "rcs/build_info.hpp"
 #include "rcs/common/log.hpp"
 #include "rcs/control/control_cycle.hpp"
 #include "rcs/driver/fake_driver.hpp"
+#include "rcs/fieldbus/shm_driver.hpp"
+#include "rcs/jobs/server_backend.hpp"
 #include "rcs/obs/binary_logger.hpp"
 #include "rcs/obs/metrics.hpp"
 #include "rcs/obs/metrics_http.hpp"
+#include "rcs/rt/clock.hpp"
 #include "rcs/rt/rt_thread.hpp"
+#if RCS_SERVER_WITH_JOBS
+#include "rcs/jobs/computed_torque_tracker.hpp"
+#include "rcs/jobs/job_planner.hpp"
+#endif
 
 namespace {
 
@@ -57,6 +65,19 @@ struct Options {
   rcs::rt::RtConfig rt;
   double duration_s{0.0};
   std::string driver{"fake"};
+  std::string shm_name{"/rcs_fieldbus"};
+  double plant_wait_s{60.0};
+  std::uint32_t stale_tolerance{1};
+  // Kitchen and job pipeline (M5).
+  std::uint64_t seed{0};
+  int items{8};
+  bool pipeline{true};
+  std::string job_report;
+  std::size_t stream_chunks{128};
+  // API (M4): empty router = no API.
+  std::string api_router{"tcp://*:5555"};
+  std::string api_pub{"tcp://*:5556"};
+  double publish_hz{250.0};
   std::string metrics_host{"0.0.0.0"};
   int metrics_port{9100};
   std::string log_file;
@@ -87,15 +108,30 @@ void usage(std::FILE* out) {
       "  --cpu C                  pin the RT thread to CPU C, -1 = no pinning (default -1)\n"
       "  --no-mlock               do not mlockall\n"
       "  --require-rt             exit with an error instead of falling back to best-effort\n"
-      "  --driver fake            robot driver (only 'fake' so far)\n"
+      "  --driver fake|shm        robot driver: the FakeDriver, or the MuJoCo plant (rcs_plant)\n"
+      "                           over the shared-memory fieldbus (default fake)\n"
+      "  --shm NAME               fieldbus process image (default /rcs_fieldbus)\n"
+      "  --plant-wait-s S         --driver shm: wait this long for the plant (default 60)\n"
+      "  --stale-tolerance N      --driver shm: stale plant cycles bridged before plant_lost\n"
+      "                           (default 1: a dead plant faults within 3 cycles; a VM that\n"
+      "                           stalls the plant needs more, see docs/notes/M3-fieldbus.md)\n"
+      "  --seed S                 kitchen seed; must match the plant's --seed (default 0)\n"
+      "  --items N                grocery items; must match the plant's --boxes (default 8)\n"
+      "  --no-pipeline            prepare each motion only after the previous one ended\n"
+      "  --job-report PATH        append one JSON line per job (timing, gaps, item poses)\n"
+      "  --stream-chunks N        trajectory pool, chunks of 128 ms (power of two, default 128)\n"
+      "  --api-router EP          ZeroMQ ROUTER endpoint (default tcp://*:5555; '' = no API)\n"
+      "  --api-pub EP             ZeroMQ PUB endpoint of the state stream (default tcp://*:5556)\n"
+      "  --publish-hz F           state stream rate (default 250)\n"
       "  --metrics-host H         address for GET /metrics (default 0.0.0.0)\n"
       "  --metrics-port N         port for GET /metrics; 0 = any free port, -1 = off (9100)\n"
       "  --log-file PATH          write the binary cycle log here (default: off)\n"
       "  --heartbeat-timeout-ms N client heartbeat timeout while moving (default 100)\n"
       "  --overrun-limit N        consecutive RT overruns that fault, 0 = never (default 5)\n"
-      "  --demo                   run the built-in demo client (until M5 wires in the API)\n"
+      "  --demo                   run the built-in demo client instead of the API (jogs)\n"
       "  --demo-speed F           demo jog speed as a fraction of the limits (default 0.6)\n"
-      "  --ready-file PATH        once serving, write 'pid=..' and 'metrics_port=..' here\n"
+      "  --ready-file PATH        once serving, write 'pid=..', 'metrics_port=..', the API\n"
+      "                           endpoints and the kitchen's items and pick order here\n"
       "  --quiet                  no status line every second\n"
       "  --version, --help\n");
 }
@@ -114,7 +150,8 @@ std::string trim(const std::string& s) {
 }
 
 bool is_flag(const std::string& key) {
-  return key == "no-mlock" || key == "require-rt" || key == "demo" || key == "quiet";
+  return key == "no-mlock" || key == "require-rt" || key == "demo" || key == "quiet" ||
+         key == "no-pipeline";
 }
 
 /// Turns a config file into the equivalent command-line tokens.
@@ -201,6 +238,28 @@ std::optional<Options> parse(int argc, char** argv) {
       o.rt.require_rt = true;
     } else if (arg == "--driver") {
       o.driver = value();
+    } else if (arg == "--shm") {
+      o.shm_name = value();
+    } else if (arg == "--plant-wait-s") {
+      o.plant_wait_s = std::stod(value());
+    } else if (arg == "--stale-tolerance") {
+      o.stale_tolerance = static_cast<std::uint32_t>(std::stoul(value()));
+    } else if (arg == "--seed") {
+      o.seed = std::stoull(value());
+    } else if (arg == "--items") {
+      o.items = std::stoi(value());
+    } else if (arg == "--no-pipeline") {
+      o.pipeline = false;
+    } else if (arg == "--job-report") {
+      o.job_report = value();
+    } else if (arg == "--stream-chunks") {
+      o.stream_chunks = static_cast<std::size_t>(std::stoul(value()));
+    } else if (arg == "--api-router") {
+      o.api_router = value();
+    } else if (arg == "--api-pub") {
+      o.api_pub = value();
+    } else if (arg == "--publish-hz") {
+      o.publish_hz = std::stod(value());
     } else if (arg == "--metrics-host") {
       o.metrics_host = value();
     } else if (arg == "--metrics-port") {
@@ -223,8 +282,14 @@ std::optional<Options> parse(int argc, char** argv) {
       throw std::invalid_argument("unknown argument '" + arg + "'");
     }
   }
-  if (o.driver != "fake") {
-    throw std::invalid_argument("--driver: only 'fake' is supported (got '" + o.driver + "')");
+  if (o.driver != "fake" && o.driver != "shm") {
+    throw std::invalid_argument("--driver must be 'fake' or 'shm' (got '" + o.driver + "')");
+  }
+  if (o.demo) {
+    o.api_router.clear();  // the demo client is the request ring's only producer
+  }
+  if (o.items < 1 || o.items > 16) {
+    throw std::invalid_argument("--items must be 1..16");
   }
   if (!(o.demo_speed > 0.0 && o.demo_speed <= 1.0)) {
     throw std::invalid_argument("--demo-speed must be in (0, 1]");
@@ -235,11 +300,13 @@ std::optional<Options> parse(int argc, char** argv) {
   return o;
 }
 
-void write_ready_file(const std::string& path, int port, const std::string& log_file) {
+void write_ready_file(const std::string& path, int port, const std::string& log_file,
+                      const std::string& extra) {
   const std::string tmp = path + ".tmp";
   {
     std::ofstream out(tmp);
-    out << "pid=" << getpid() << "\nmetrics_port=" << port << "\nlog_file=" << log_file << "\n";
+    out << "pid=" << getpid() << "\nmetrics_port=" << port << "\nlog_file=" << log_file << "\n"
+        << extra;
   }
   if (std::rename(tmp.c_str(), path.c_str()) != 0) {
     rcs::log::warn("cannot write ready file %s", path.c_str());
@@ -286,13 +353,15 @@ void print_status(const char* prefix, const rcs::rt::RtThread& rt,
   const auto dur = rt.stats().loop_duration.snapshot();
   std::printf(
       "%s cycles=%llu state=%s wake_p50_us=%.1f wake_p99_us=%.1f wake_max_us=%.1f "
-      "loop_max_us=%.1f overruns=%llu minor_faults=%lld log_written=%llu log_dropped=%llu "
-      "scrapes=%llu\n",
+      "loop_p50_us=%.1f loop_p99_us=%.1f loop_max_us=%.1f overruns=%llu missed_periods=%llu "
+      "minor_faults=%lld log_written=%llu log_dropped=%llu scrapes=%llu\n",
       prefix, static_cast<unsigned long long>(rt.stats().cycles.load()),
       rcs::safety::to_string(cycle.state()), static_cast<double>(wake.percentile(0.5)) / 1e3,
       static_cast<double>(wake.percentile(0.99)) / 1e3, static_cast<double>(wake.max_ns) / 1e3,
-      static_cast<double>(dur.max_ns) / 1e3,
+      static_cast<double>(dur.percentile(0.5)) / 1e3,
+      static_cast<double>(dur.percentile(0.99)) / 1e3, static_cast<double>(dur.max_ns) / 1e3,
       static_cast<unsigned long long>(rt.stats().overruns.load()),
+      static_cast<unsigned long long>(rt.stats().missed_periods.load()),
       static_cast<long long>(rt.stats().minor_faults_after_warmup.load()),
       static_cast<unsigned long long>(logger != nullptr ? logger->written() : 0),
       static_cast<unsigned long long>(logger != nullptr ? logger->dropped() : 0),
@@ -300,14 +369,74 @@ void print_status(const char* prefix, const rcs::rt::RtThread& rt,
   std::fflush(stdout);
 }
 
+/// --driver shm: the link counters, so a run's log shows how often the VM stalled the plant.
+void print_link(const char* prefix, const rcs::fieldbus::ShmDriver* shm) {
+  if (shm == nullptr) {
+    return;
+  }
+  const rcs::fieldbus::ShmLinkStats s = shm->link_stats();
+  std::printf(
+      "%s_link fresh=%llu missed=%llu bridged=%llu plant_lost=%llu device_fault_reads=%llu "
+      "checksum_errors=%llu max_stale_streak=%u streaks_1_to_8plus=%llu,%llu,%llu,%llu,%llu,%llu,"
+      "%llu,%llu\n",
+      prefix, static_cast<unsigned long long>(s.fresh_samples),
+      static_cast<unsigned long long>(s.missed_cycles),
+      static_cast<unsigned long long>(s.bridged_cycles),
+      static_cast<unsigned long long>(s.plant_lost_events),
+      static_cast<unsigned long long>(s.device_fault_reads),
+      static_cast<unsigned long long>(s.checksum_errors), s.max_stale_streak,
+      static_cast<unsigned long long>(s.stale_streaks[0]),
+      static_cast<unsigned long long>(s.stale_streaks[1]),
+      static_cast<unsigned long long>(s.stale_streaks[2]),
+      static_cast<unsigned long long>(s.stale_streaks[3]),
+      static_cast<unsigned long long>(s.stale_streaks[4]),
+      static_cast<unsigned long long>(s.stale_streaks[5]),
+      static_cast<unsigned long long>(s.stale_streaks[6]),
+      static_cast<unsigned long long>(s.stale_streaks[7]));
+  std::fflush(stdout);
+}
+
+std::string join(const std::vector<std::string>& v, const char* sep = ",") {
+  std::string out;
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    out += (i == 0 ? "" : sep) + v[i];
+  }
+  return out;
+}
+
 int run(const Options& o) {
-  // Destruction runs in reverse: the HTTP server and the RT loop stop before the objects whose
-  // metrics they read, and the registry outlives everything registered in it.
+  // Destruction runs in reverse: the API, the planner, the HTTP server and the RT loop stop
+  // before the objects they use, and the registry outlives everything registered in it.
   rcs::obs::MetricsRegistry registry;
-  rcs::driver::FakeDriverConfig plant;
-  plant.clock = rcs::driver::PlantClock::kMonotonic;  // moves in real time, even when late
-  plant.dt_s = std::min(static_cast<double>(o.rt.period.count()) * 1e-9, 0.001);
-  rcs::driver::FakeDriver driver(plant);
+
+  // --- the driver ------------------------------------------------------------------------------
+  std::unique_ptr<rcs::driver::RobotDriver> driver;
+  rcs::fieldbus::ShmDriver* shm = nullptr;
+  if (o.driver == "shm") {
+    rcs::fieldbus::ShmDriverConfig dc;
+    dc.shm_name = o.shm_name;
+    dc.attach_timeout = std::chrono::milliseconds(static_cast<long long>(o.plant_wait_s * 1e3));
+    dc.stale_tolerance = o.stale_tolerance;
+    rcs::log::info("waiting up to %.0f s for the plant (%s), stale tolerance %u cycles",
+                   o.plant_wait_s, o.shm_name.c_str(), o.stale_tolerance);
+    auto d = std::make_unique<rcs::fieldbus::ShmDriver>(dc);
+    shm = d.get();
+    driver = std::move(d);
+  } else {
+    rcs::driver::FakeDriverConfig plant;
+    plant.clock = rcs::driver::PlantClock::kMonotonic;  // moves in real time, even when late
+    plant.dt_s = std::min(static_cast<double>(o.rt.period.count()) * 1e-9, 0.001);
+#if RCS_SERVER_WITH_JOBS
+    if (!o.api_router.empty()) {
+      plant.q0 = rcs::jobs::kitchen_home();  // where the planner's kitchen starts
+    }
+#endif
+    driver = std::make_unique<rcs::driver::FakeDriver>(plant);
+  }
+  rcs::jobs::ServerBackend::SceneReader scene_reader;
+  if (shm != nullptr) {
+    scene_reader = [shm](rcs::fieldbus::SceneMsg& out) { return shm->read_scene(out); };
+  }
 
   std::unique_ptr<rcs::obs::BinaryLogger> logger;
   if (!o.log_file.empty()) {
@@ -316,12 +445,67 @@ int run(const Options& o) {
     logger = std::make_unique<rcs::obs::BinaryLogger>(log_config);
   }
 
+  const bool api = !o.api_router.empty();
   rcs::control::ControlConfig control;
   control.heartbeat_timeout_ns = static_cast<std::int64_t>(o.heartbeat_timeout_ms * 1e6);
   control.overrun_fault_limit = o.overrun_limit;
-  rcs::control::ControlCycle cycle(control, driver, registry, logger.get());
-  rcs::rt::RtThread rt(o.rt,
-                       [&cycle](const rcs::rt::CycleInfo& info) { return cycle.step(info); });
+#if RCS_SERVER_WITH_JOBS
+  const bool jobs = api;
+#else
+  const bool jobs = false;
+#endif
+  control.stream_chunks = jobs ? o.stream_chunks : 0;
+  rcs::control::ControlCycle cycle(control, *driver, registry, logger.get());
+  rcs::rt::RtThread rt(o.rt, [&cycle](const rcs::rt::CycleInfo& info) { return cycle.step(info); });
+
+  // --- the job pipeline (M5) -------------------------------------------------------------------
+  std::string ready_extra;
+#if RCS_SERVER_WITH_JOBS
+  std::unique_ptr<rcs::jobs::JobPlanner> planner;
+  std::unique_ptr<rcs::jobs::ComputedTorqueTracker> tracker;
+  if (jobs) {
+    rcs::jobs::PlannerConfig pc;
+    pc.seed = o.seed;
+    pc.items = o.items;
+    pc.pipelined = o.pipeline;
+    pc.report_path = o.job_report;
+    pc.overruns = [&rt] { return rt.stats().overruns.load(); };
+    planner = std::make_unique<rcs::jobs::JobPlanner>(pc, cycle, scene_reader);
+    if (shm != nullptr) {
+      // The plant must run the same kitchen.
+      rcs::fieldbus::SceneMsg scene{};
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (!shm->read_scene(scene) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      if (scene.session == 0) {
+        throw std::runtime_error("the plant publishes no scene (an rcs_plant older than M5?)");
+      }
+      if (const std::string why = planner->check_scene(scene); !why.empty()) {
+        throw std::runtime_error("plant kitchen mismatch: " + why);
+      }
+      // Computed torque on amc's model of the arm; only on the MuJoCo plant (the FakeDriver's
+      // joints are plain double integrators, which this model does not describe).
+      tracker = std::make_unique<rcs::jobs::ComputedTorqueTracker>(planner->robot());
+      cycle.set_tracker(tracker.get());
+    }
+    std::vector<std::string> order;
+    for (const int i : planner->pick_order()) {
+      order.push_back(std::to_string(i));
+    }
+    ready_extra += "items=" + join(planner->item_names()) + "\npick_order=" + join(order) + "\n";
+    rcs::log::info("job pipeline: kitchen seed %llu, %d items, %s, %zu-chunk stream, %s tracking",
+                   static_cast<unsigned long long>(o.seed), o.items,
+                   o.pipeline ? "pipelined" : "NOT pipelined", control.stream_chunks,
+                   tracker ? "computed-torque" : "velocity");
+  }
+  rcs::jobs::JobQueue* job_queue = planner.get();
+#else
+  rcs::jobs::JobQueue* job_queue = nullptr;
+  if (api) {
+    rcs::log::warn("built without arm-motion-control: the API refuses motion commands");
+  }
+#endif
 
   rcs::obs::register_timing_metrics(registry, rt.stats());
   registry
@@ -341,6 +525,7 @@ int run(const Options& o) {
     metadata += "heartbeat_timeout_ns=" + std::to_string(control.heartbeat_timeout_ns) + "\n";
     metadata += "overrun_fault_limit=" + std::to_string(control.overrun_fault_limit) + "\n";
     metadata += "demo=" + std::string(o.demo ? "1" : "0") + "\n";
+    metadata += "driver=" + o.driver + "\n";
     logger->start(o.log_file, metadata);
     rcs::log::info("binary log: %s (%zu-byte records, ring of %zu)", o.log_file.c_str(),
                    sizeof(rcs::obs::LogRecord), logger->capacity());
@@ -355,15 +540,32 @@ int run(const Options& o) {
   }
 
   rt.start();
+#if RCS_SERVER_WITH_JOBS
+  if (planner) {
+    planner->start();
+  }
+#endif
+
+  // --- the API (M4) ----------------------------------------------------------------------------
+  rcs::jobs::ServerBackend backend(cycle, job_queue, scene_reader);
+  std::unique_ptr<rcs::api::ApiServer> api_server;
+  if (api) {
+    rcs::api::ApiServerConfig ac;
+    ac.router_endpoint = o.api_router;
+    ac.pub_endpoint = o.api_pub;
+    ac.publish_rate_hz = o.publish_hz;
+    ac.handler.limits.num_boxes = static_cast<std::uint32_t>(o.items);
+    api_server = std::make_unique<rcs::api::ApiServer>(ac, backend, backend);
+    api_server->start();
+    rcs::log::info("API: requests %s, state stream %s", api_server->router_endpoint().c_str(),
+                   api_server->pub_endpoint().c_str());
+    ready_extra +=
+        "router=" + api_server->router_endpoint() + "\npub=" + api_server->pub_endpoint() + "\n";
+  }
   if (!o.ready_file.empty()) {
-    write_ready_file(o.ready_file, port, o.log_file);
+    write_ready_file(o.ready_file, port, o.log_file, ready_extra);
   }
 
-  // TODO(M5): start rcs::api::ApiServer here, backed by the job pipeline's CommandSink and a
-  // StateSource that reads cycle.snapshot() (seqlock) into an rcs::api::RobotStateSnapshot. The
-  // ControlCycle request ring is single-producer, so the API's producer and DemoClient must not
-  // run at the same time (make --demo and the API mutually exclusive, or route both through the
-  // job thread).
   std::unique_ptr<rcs::app::DemoClient> demo;
   if (o.demo) {
     demo = std::make_unique<rcs::app::DemoClient>(cycle, o.demo_speed);
@@ -386,10 +588,19 @@ int run(const Options& o) {
     }
   }
 
-  // Shutdown: the client first (no new requests), then the RT loop, then its consumers.
+  // Shutdown: the clients first (no new requests), then the planner, the RT loop, and its
+  // consumers.
+  if (api_server) {
+    api_server->stop();
+  }
   if (demo) {
     demo->stop();
   }
+#if RCS_SERVER_WITH_JOBS
+  if (planner) {
+    planner->stop();
+  }
+#endif
   rt.request_stop();
   rt.join();
   transitions.drain(cycle);
@@ -400,6 +611,7 @@ int run(const Options& o) {
     http->stop();
   }
   print_status("final", rt, cycle, logger.get(), http.get());
+  print_link("final", shm);
   return 0;
 }
 
