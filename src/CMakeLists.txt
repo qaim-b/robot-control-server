@@ -62,3 +62,5 @@ add_subdirectory(fieldbus)
 if(RCS_WITH_AMC)
   add_subdirectory(plant)
 endif()
+# M5: the job pipeline (the planner part only with arm-motion-control).
+add_subdirectory(jobs)
