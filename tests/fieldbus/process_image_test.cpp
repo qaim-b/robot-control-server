@@ -25,7 +25,8 @@ using rcs::testing::unique_shm_name;
 TEST(ProcessImage, LayoutIsFixedAndChannelsSitOnTheirOwnCacheLines) {
   // The static_asserts in process_image.hpp pin the layout at compile time; this checks the
   // properties that matter for the protocol at run time too.
-  EXPECT_EQ(sizeof(ProcessImage), 640U);
+  EXPECT_EQ(sizeof(ProcessImage), 1664U);
+  EXPECT_EQ(offsetof(ProcessImage, scene) % 128, 0U);
   EXPECT_EQ(offsetof(ProcessImage, command) % 128, 0U);
   EXPECT_EQ(offsetof(ProcessImage, feedback) % 128, 0U);
   EXPECT_GE(offsetof(ProcessImage, feedback) - offsetof(ProcessImage, command),

@@ -182,6 +182,7 @@ DriverResult ShmDriver::write(const driver::JointCommand& cmd) noexcept {
   msg.cycle = cmd.seq;
   msg.control = kControlEnable;
   msg.mode = static_cast<std::uint8_t>(cmd.mode);
+  msg.tool = cmd.tool != 0 ? 1 : 0;
   msg.qd = cmd.qd;
   msg.tau = cmd.tau;
   msg.tau_limit = cmd.tau_limit;
@@ -190,6 +191,16 @@ DriverResult ShmDriver::write(const driver::JointCommand& cmd) noexcept {
   bump(writes_);
   last_write_.store(DriverResult::kOk, std::memory_order_relaxed);
   return DriverResult::kOk;
+}
+
+bool ShmDriver::read_scene(SceneMsg& out) const noexcept {
+  SceneMsg msg{};
+  if (!mapping_.image().scene.load_bounded(msg, config_.read_attempts) || msg.session == 0 ||
+      !checksum_ok(msg) || msg.num_items > kMaxSceneItems) {
+    return false;
+  }
+  out = msg;
+  return true;
 }
 
 driver::DriverStatus ShmDriver::status() const noexcept {

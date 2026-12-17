@@ -17,7 +17,8 @@
 //                     a simulation fault, or that
 //                     it is braking instead of
 //                     following *our* commands
-//   write(cmd)    publish a CommandMsg (heartbeat+1, our session, timestamp, checksum). Always
+//   write(cmd)    publish a CommandMsg (heartbeat+1, our session, timestamp, the tool bit,
+//                 checksum). Always
 //                 kOk once constructed: the image is plain memory, so the write cannot fail;
 //                 whether the plant uses it shows up in the feedback's echo and status word.
 //
@@ -31,7 +32,11 @@
 // echo of our own session into four latency samples (ShmLatency) and a "round trip in cycles"
 // count. All latency recording is allocation-free (fixed-bucket histograms).
 //
-// Threads: read()/write() from one RT thread. status(), link_stats(), latency() from any thread.
+// The scene channel (item poses, the held item) is not part of the control loop: read_scene()
+// may be called from any thread, e.g. the API thread building a state message.
+//
+// Threads: read()/write() from one RT thread. status(), link_stats(), latency(), read_scene()
+// from any thread.
 // Construction and destruction are not RT-safe (shm_open, mmap, sleeping). Destroy only after the
 // RT loop has stopped: the destructor writes one last command with kControlEnable clear, so the
 // plant brakes at once instead of after its timeout.
@@ -132,6 +137,9 @@ class ShmDriver final : public driver::RobotDriver {
   [[nodiscard]] driver::DriverStatus status() const noexcept override;
 
   [[nodiscard]] ShmLinkStats link_stats() const noexcept;
+  /// The plant's latest scene message (item poses, held item). False if none was written yet,
+  /// every read attempt overlapped a write, or the checksum failed (out unchanged). Any thread.
+  [[nodiscard]] bool read_scene(SceneMsg& out) const noexcept;
   [[nodiscard]] const ShmLatency& latency() const noexcept { return latency_; }
   [[nodiscard]] std::uint64_t session() const noexcept { return session_; }
   [[nodiscard]] const ShmDriverConfig& config() const noexcept { return config_; }

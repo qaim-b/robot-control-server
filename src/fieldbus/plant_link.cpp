@@ -120,6 +120,12 @@ void PlantLink::write_feedback(FeedbackMsg& fb) noexcept {
   bump(written_);
 }
 
+void PlantLink::write_scene(SceneMsg& scene) noexcept {
+  scene.session = session_;
+  seal(scene);
+  mapping_.image().scene.store(scene);
+}
+
 PlantLinkStats PlantLink::stats() const noexcept {
   PlantLinkStats s;
   s.reads = reads_.load(std::memory_order_relaxed);

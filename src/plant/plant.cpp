@@ -2,6 +2,7 @@
 
 #include <mujoco/mujoco.h>
 
+#include <Eigen/Geometry>
 #include <amc/sim/scenario.hpp>
 #include <amc/sim/simulation.hpp>
 #include <array>
@@ -110,6 +111,14 @@ struct Plant::Impl {
       drive.tau_max[i] = limits[j];
       home[i] = q_home[j];
     }
+    // The suction grasp point of each item: the centre of its top face, half its height above
+    // its centre along its own z axis.
+    num_items = std::min(sim.numBoxes(), static_cast<int>(fieldbus::kMaxSceneItems));
+    for (int i = 0; i < num_items; ++i) {
+      half_height[static_cast<std::size_t>(i)] =
+          0.5 * sim.scenario().boxes[static_cast<std::size_t>(i)].size.z();
+    }
+
     drive.brake_tau_limit = options.brake_tau_limit;
     drive.velocity_gain = options.velocity_gain;
     drive.gravity_compensation = options.gravity_compensation;
@@ -119,6 +128,8 @@ struct Plant::Impl {
   }
 
   rt::CycleResult step(const rt::CycleInfo& info) noexcept;
+  void apply_tool(bool vacuum) noexcept;
+  void publish_scene() noexcept;
 
   PlantOptions options;
   amc::sim::Simulation sim;
@@ -127,6 +138,8 @@ struct Plant::Impl {
   std::array<int, kNumJoints> dof{};
   int substeps{1};
   JointVector home{};
+  int num_items{0};
+  std::array<double, fieldbus::kMaxSceneItems> half_height{};
 
   // RT-thread state.
   std::uint64_t heartbeat{0};
@@ -134,6 +147,7 @@ struct Plant::Impl {
   std::uint64_t brake_heartbeat{0};
   std::int64_t brake_ns{0};
   bool sim_fault{false};
+  bool vacuum{false};
 
   // Published (single writer, relaxed).
   std::atomic<std::uint64_t> cycles{0};
@@ -141,6 +155,9 @@ struct Plant::Impl {
   std::atomic<std::uint64_t> brake_engagements{0};
   std::atomic<std::uint64_t> bad_commands{0};
   std::atomic<std::uint64_t> saturated_cycles{0};
+  std::atomic<std::uint64_t> grasps{0};        // vacuum on with an item under the cup
+  std::atomic<std::uint64_t> empty_grasps{0};  // vacuum on with nothing within reach
+  std::atomic<std::int32_t> held_item{-1};
   std::atomic<bool> braking_pub{false};
   std::atomic<bool> sim_fault_pub{false};
   std::atomic<std::uint32_t> status_pub{0};
@@ -148,6 +165,64 @@ struct Plant::Impl {
   std::atomic<std::int64_t> last_brake_ns{0};
   std::atomic<double> sim_time{0.0};
 };
+
+// Suction (M5). Vacuum on: the item whose grasp point (top-face centre) is nearest the tool
+// point, if it is within kSuctionReach, is welded to the tool where it is (Simulation::attachBox
+// keeps the current relative pose). Vacuum off: released. Nothing under the cup: the vacuum is on
+// but holds nothing, as on a real gripper (counted in empty_grasps).
+void Plant::Impl::apply_tool(bool on) noexcept {
+  constexpr double kSuctionReach = 0.015;  // m
+  if (on == vacuum) {
+    return;
+  }
+  vacuum = on;
+  if (!on) {
+    sim.detachBox();
+    held_item.store(-1, std::memory_order_relaxed);
+    return;
+  }
+  const amc::Vector3 tcp = sim.toolPose().translation();
+  int best = -1;
+  double best_distance = kSuctionReach;
+  for (int i = 0; i < num_items; ++i) {
+    const amc::Vector3 top =
+        sim.boxPose(i) * amc::Vector3(0.0, 0.0, half_height[static_cast<std::size_t>(i)]);
+    const double distance = (top - tcp).norm();
+    if (distance <= best_distance) {
+      best_distance = distance;
+      best = i;
+    }
+  }
+  if (best >= 0) {
+    sim.attachBox(best);
+    bump(grasps);
+  } else {
+    bump(empty_grasps);
+  }
+  held_item.store(best, std::memory_order_relaxed);
+}
+
+void Plant::Impl::publish_scene() noexcept {
+  fieldbus::SceneMsg scene{};
+  scene.heartbeat = heartbeat;
+  scene.stamp_ns = rt::now_ns();
+  scene.num_items = static_cast<std::uint32_t>(num_items);
+  scene.held_item = sim.attachedBox();
+  scene.tool = vacuum ? 1U : 0U;
+  for (int i = 0; i < num_items; ++i) {
+    const amc::Pose pose = sim.boxPose(i);
+    const Eigen::Quaterniond q(pose.linear());
+    auto& out = scene.poses[static_cast<std::size_t>(i)];
+    out = {pose.translation().x(),
+           pose.translation().y(),
+           pose.translation().z(),
+           q.w(),
+           q.x(),
+           q.y(),
+           q.z()};
+  }
+  link.write_scene(scene);
+}
 
 rt::CycleResult Plant::Impl::step(const rt::CycleInfo& info) noexcept {
   ++heartbeat;
@@ -185,6 +260,12 @@ rt::CycleResult Plant::Impl::step(const rt::CycleInfo& info) noexcept {
   if (out.saturated) {
     status |= fieldbus::kStatusTorqueSaturated;
     bump(saturated_cycles);
+  }
+
+  // The vacuum follows the command whenever the command is applied; while braking it stays as
+  // it is, so a server crash never drops an item.
+  if (apply) {
+    apply_tool(in.cmd.tool != 0);
   }
 
   if (!sim_fault) {
@@ -250,6 +331,7 @@ rt::CycleResult Plant::Impl::step(const rt::CycleInfo& info) noexcept {
   fb.sim_time_s = sim.time();
   fb.stamp_ns = rt::now_ns();
   link.write_feedback(fb);
+  publish_scene();
 
   status_pub.store(status, std::memory_order_relaxed);
   sim_time.store(fb.sim_time_s, std::memory_order_relaxed);
@@ -273,6 +355,9 @@ PlantStats Plant::stats() const noexcept {
   out.brake_engagements = s.brake_engagements.load(std::memory_order_relaxed);
   out.bad_commands = s.bad_commands.load(std::memory_order_relaxed);
   out.saturated_cycles = s.saturated_cycles.load(std::memory_order_relaxed);
+  out.grasps = s.grasps.load(std::memory_order_relaxed);
+  out.empty_grasps = s.empty_grasps.load(std::memory_order_relaxed);
+  out.held_item = s.held_item.load(std::memory_order_relaxed);
   out.mujoco_warnings = g_mujoco_warnings.load(std::memory_order_relaxed);
   out.braking = s.braking_pub.load(std::memory_order_relaxed);
   out.sim_fault = s.sim_fault_pub.load(std::memory_order_relaxed);

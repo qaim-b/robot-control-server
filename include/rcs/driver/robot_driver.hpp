@@ -59,6 +59,9 @@ enum class CommandMode : std::uint8_t {
 struct JointCommand {
   std::uint64_t seq{0};  ///< cycle counter of the controller that produced it
   CommandMode mode{CommandMode::kVelocity};
+  /// Suction tool output (M5): 1 = vacuum on, 0 = off. A drive or plant that has no tool ignores
+  /// it. It is part of every command, the brake included, so a held item stays held.
+  std::uint8_t tool{0};
   JointVector qd{};         ///< velocity setpoint, rad/s (kVelocity)
   JointVector tau{};        ///< torque, N·m (kTorque)
   JointVector tau_limit{};  ///< largest |torque| the drive may apply in either mode, N·m (>= 0)

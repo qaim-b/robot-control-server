@@ -183,6 +183,70 @@ TEST_F(PlantSim, AnInvalidCommandBrakesAndIsReportedToTheServer) {
   EXPECT_EQ(plant_->stats().bad_commands, 1U);
 }
 
+// M5: the kitchen's items reach the server through the scene channel, with the suction state.
+TEST(PlantScene, PublishesEveryItemAndTheSuctionState) {
+  const ShmNameGuard guard(unique_shm_name("plant_scene"));
+  PlantOptions options;
+  options.shm_name = guard.name();
+  options.boxes = 8;
+  Plant plant(options);
+  ShmDriverConfig dc;
+  dc.shm_name = guard.name();
+  dc.writer_check = 0ms;
+  ShmDriver driver(dc);
+  std::uint64_t k = 0;
+  JointState state;
+  auto cycle = [&](std::uint8_t tool) {
+    static_cast<void>(driver.read(state));
+    JointCommand cmd;
+    cmd.mode = CommandMode::kVelocity;
+    cmd.tau_limit = plant.drive().tau_max;
+    cmd.tool = tool;
+    static_cast<void>(driver.write(cmd));
+    const std::int64_t t = rcs::rt::now_ns();
+    plant.step(rcs::rt::CycleInfo{k++, t, t, kPeriod, false});
+  };
+  cycle(0);
+  rcs::fieldbus::SceneMsg first{};
+  ASSERT_TRUE(driver.read_scene(first));
+  for (int i = 0; i < 100; ++i) {
+    cycle(0);
+  }
+  rcs::fieldbus::SceneMsg scene{};
+  ASSERT_TRUE(driver.read_scene(scene));
+  EXPECT_GT(scene.heartbeat, first.heartbeat);
+  EXPECT_EQ(scene.num_items, 8U);
+  EXPECT_EQ(scene.held_item, -1);
+  EXPECT_EQ(scene.tool, 0U);
+  for (std::size_t i = 0; i < 8; ++i) {
+    const auto& p = scene.poses[i];
+    const double qn = std::sqrt(p[3] * p[3] + p[4] * p[4] + p[5] * p[5] + p[6] * p[6]);
+    EXPECT_NEAR(qn, 1.0, 1e-9) << "item " << i << ": unit quaternion (w, x, y, z)";
+    EXPECT_GT(p[2], 0.0) << "item " << i;
+    const auto& p0 = first.poses[i];
+    const double moved =
+        std::sqrt((p[0] - p0[0]) * (p[0] - p0[0]) + (p[1] - p0[1]) * (p[1] - p0[1]) +
+                  (p[2] - p0[2]) * (p[2] - p0[2]));
+    EXPECT_LT(moved, 0.002) << "item " << i << " rests where it was placed";
+  }
+  for (std::size_t i = 8; i < rcs::fieldbus::kMaxSceneItems; ++i) {
+    EXPECT_EQ(scene.poses[i][3], 0.0) << "unused slots stay zero";
+  }
+
+  // Suction on at home: nothing under the cup.
+  cycle(1);
+  ASSERT_TRUE(driver.read_scene(scene));
+  EXPECT_EQ(scene.tool, 1U);
+  EXPECT_EQ(scene.held_item, -1);
+  EXPECT_EQ(plant.stats().grasps, 0U);
+  EXPECT_EQ(plant.stats().empty_grasps, 1U);
+  cycle(1);
+  EXPECT_EQ(plant.stats().empty_grasps, 1U) << "counted when the vacuum switches on, once";
+  cycle(0);
+  ASSERT_TRUE(driver.read_scene(scene));
+  EXPECT_EQ(scene.tool, 0U);
+}
+
 // M6's ControlCycle over the shared-memory driver: the server-side fault when the plant dies.
 TEST_F(PlantSim, ControlCycleFaultsTwoCyclesAfterThePlantStops) {
   rcs::obs::MetricsRegistry registry;

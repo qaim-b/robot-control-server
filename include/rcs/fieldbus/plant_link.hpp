@@ -90,6 +90,8 @@ class PlantLink {
   /// Sets fb.session and fb.checksum, then publishes fb. The caller fills everything else,
   /// including fb.heartbeat (+1 per cycle). RT-safe.
   void write_feedback(FeedbackMsg& fb) noexcept;
+  /// Sets scene.session and scene.checksum, then publishes it on the scene channel. RT-safe.
+  void write_scene(SceneMsg& scene) noexcept;
 
   [[nodiscard]] std::uint64_t session() const noexcept { return session_; }
   [[nodiscard]] PlantLinkStats stats() const noexcept;

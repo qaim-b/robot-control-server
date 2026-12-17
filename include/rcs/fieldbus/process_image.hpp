@@ -7,14 +7,21 @@
 //   working counter / lost frames         heartbeat that did not advance (a "missed cycle")
 //   SM watchdog -> drive safe state       plant: no fresh command for N cycles -> safe brake
 //   controlword / statusword (CiA 402)    CommandMsg::control / FeedbackMsg::status
+//   digital output (vacuum valve)         CommandMsg::tool                (M5)
+//   a vision system's object poses        ProcessImage::scene             (M5, display only)
 //
-// Layout (version kImageVersion, 640 bytes, pinned by static_asserts below):
+// Layout (version kImageVersion, 1664 bytes, pinned by static_asserts below):
 //
 //   offset  size  field
 //        0   128  ImageHeader: magic "RCSFBUS1", version, image size, joint count, the pid and
 //                 attach count of each side. All atomics; magic is written last (release).
 //      128   256  ShmSeqlock<CommandMsg>  command:  seq + 24 words (192-byte CommandMsg)
 //      384   256  ShmSeqlock<FeedbackMsg> feedback: seq + 31 words (248-byte FeedbackMsg)
+//      640  1024  ShmSeqlock<SceneMsg>    scene:    seq + 118 words (944-byte SceneMsg), padded to
+//                 the 128-byte line; plant -> anyone: where each grocery item is and which one
+//                 the suction cup holds
+//
+// Version history: 1 (M3) had no scene channel and three reserved bytes where `tool` is now.
 //
 // Each direction has exactly one writer and is a seqlock (rcs/fieldbus/shm_seqlock.hpp), so
 // neither side ever waits for the other and a reader can never use a torn message. Each message
@@ -53,7 +60,9 @@ using driver::kNumJoints;
 /// "RCSFBUS1" as little-endian bytes.
 inline constexpr std::uint64_t kImageMagic = 0x3153554246534352ULL;
 /// Bump on any change to the layout or the meaning of a field.
-inline constexpr std::uint32_t kImageVersion = 1;
+inline constexpr std::uint32_t kImageVersion = 2;
+/// Most items the scene channel carries (amc::sim::ScenarioConfig allows 1..16).
+inline constexpr std::size_t kMaxSceneItems = 16;
 
 // --- control word (server -> plant) ------------------------------------------------------------
 /// Drive enabled: apply this command. Clear: the plant applies its safe brake (a clean shutdown
@@ -85,7 +94,10 @@ struct CommandMsg {
   std::uint64_t cycle;      ///< the controller's own cycle counter (JointCommand::seq)
   std::uint32_t control;    ///< kControl* bits
   std::uint8_t mode;        ///< driver::CommandMode
-  std::uint8_t reserved[3];
+  /// Suction valve: 1 = vacuum on, 0 = off. The plant follows it whenever it applies the
+  /// command; while it brakes it keeps the vacuum as it is (an item is never dropped).
+  std::uint8_t tool;
+  std::uint8_t reserved[2];
   JointVector qd;          ///< velocity setpoint, rad/s (velocity mode)
   JointVector tau;         ///< torque, N·m (torque mode)
   JointVector tau_limit;   ///< largest |torque| the drive may apply, N·m
@@ -116,6 +128,22 @@ struct FeedbackMsg {
   std::uint64_t checksum;          ///< fieldbus::checksum() of every byte before this field
 };
 
+/// Plant -> anyone, once per plant cycle: the simulated world beyond the arm. Not used by the
+/// control loop; the server forwards it to API clients so a viewer can show the items moving.
+/// In a real cell this would come from a vision system and a vacuum sensor. 944 bytes.
+struct SceneMsg {
+  std::uint64_t heartbeat;  ///< plant cycle in which it was written (FeedbackMsg::heartbeat)
+  std::uint64_t session;    ///< plant session (FeedbackMsg::session)
+  std::int64_t stamp_ns;    ///< when it was written
+  std::uint32_t num_items;  ///< items in `poses` (<= kMaxSceneItems)
+  std::int32_t held_item;   ///< index of the item on the suction cup, -1 = none
+  std::uint32_t tool;       ///< vacuum state the plant applies (0 or 1)
+  std::uint32_t reserved;
+  /// World pose of each item's centre: x, y, z (m), then the unit quaternion w, x, y, z.
+  std::array<std::array<double, 7>, kMaxSceneItems> poses;
+  std::uint64_t checksum;  ///< fieldbus::checksum() of every byte before this field
+};
+
 /// Written once by the creating plant; read by everyone who attaches.
 struct ImageHeader {
   std::atomic<std::uint64_t> magic;  ///< kImageMagic once initialised (stored last, release)
@@ -133,6 +161,7 @@ struct ProcessImage {
   ImageHeader header;
   alignas(lockfree::kCacheLineSize) ShmSeqlock<CommandMsg> command;
   alignas(lockfree::kCacheLineSize) ShmSeqlock<FeedbackMsg> feedback;
+  alignas(lockfree::kCacheLineSize) ShmSeqlock<SceneMsg> scene;
 };
 
 /// Checksum of a message: every 8-byte word before its `checksum` field, mixed with a
@@ -171,18 +200,24 @@ template <typename Msg>
 // --- the layout is part of the protocol: pin it ------------------------------------------------
 static_assert(std::is_trivially_copyable_v<CommandMsg>);
 static_assert(std::is_trivially_copyable_v<FeedbackMsg>);
+static_assert(std::is_trivially_copyable_v<SceneMsg>);
 static_assert(std::is_standard_layout_v<CommandMsg>);
 static_assert(std::is_standard_layout_v<FeedbackMsg>);
+static_assert(std::is_standard_layout_v<SceneMsg>);
 static_assert(std::is_standard_layout_v<ProcessImage>);
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 static_assert(std::atomic<std::int64_t>::is_always_lock_free);
 static_assert(sizeof(double) == 8 && sizeof(JointVector) == kNumJoints * sizeof(double));
 static_assert(sizeof(CommandMsg) == 192);
 static_assert(sizeof(FeedbackMsg) == 248);
+static_assert(sizeof(SceneMsg) == 944);
+static_assert(offsetof(CommandMsg, tool) == 37);
 static_assert(offsetof(CommandMsg, qd) == 40);
 static_assert(offsetof(FeedbackMsg, q) == 96);
+static_assert(offsetof(SceneMsg, poses) == 40);
 static_assert(offsetof(ProcessImage, command) == 128);
 static_assert(offsetof(ProcessImage, feedback) == 384);
-static_assert(sizeof(ProcessImage) == 640);
+static_assert(offsetof(ProcessImage, scene) == 640);
+static_assert(sizeof(ProcessImage) == 1664);
 
 }  // namespace rcs::fieldbus

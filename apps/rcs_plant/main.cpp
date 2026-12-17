@@ -1,9 +1,10 @@
 // rcs_plant: the simulated robot process on the far side of the shared-memory fieldbus (M3).
 //
-// Runs arm-motion-control's MuJoCo UR5e cell (seeded boxes) on its own 1 kHz RtThread. Every
-// cycle it reads the server's command from the process image, applies it through the simulated
-// drive (or its safe brake when the server is gone), steps the physics and publishes the measured
-// state. See rcs/plant/plant.hpp and docs/notes/M3-fieldbus.md.
+// Runs arm-motion-control's MuJoCo kitchen (UR5e with suction tool, seeded grocery items on the
+// counter, shelves) on its own 1 kHz RtThread. Every cycle it reads the server's command from the
+// process image, applies it through the simulated drive (or its safe brake when the server is
+// gone) and the suction valve, steps the physics and publishes the measured state and the item
+// poses. See rcs/plant/plant.hpp and docs/notes/M3-fieldbus.md.
 #include <signal.h>
 
 #include <atomic>
@@ -32,7 +33,7 @@ void usage(std::FILE* out) {
       "usage: rcs_plant [options]\n"
       "  --shm NAME             process image name (default /rcs_fieldbus)\n"
       "  --seed S               scenario seed (default 0)\n"
-      "  --boxes N              boxes on the pallet, 0..16 (default 12; 0 = cell without boxes)\n"
+      "  --boxes N              grocery items on the counter, 0..16 (default 8; 0 = none)\n"
       "  --period-us N          plant cycle period in microseconds (default 1000)\n"
       "  --server-tolerance N   cycles without a fresh command before the brake (default 1)\n"
       "  --priority P           SCHED_FIFO priority, 0 = SCHED_OTHER (default 80)\n"
@@ -54,7 +55,7 @@ void print_status(const rcs::plant::Plant& plant, const rcs::rt::RtThread& rt, c
       "%s cycles=%llu sim_time_s=%.3f server=%s braking=%d brakes=%llu fresh_cmds=%llu "
       "stale_cycles=%llu server_timeouts=%llu checksum_errors=%llu wake_p99_us=%.1f "
       "wake_max_us=%.1f step_p50_us=%.1f step_p99_us=%.1f step_max_us=%.1f overruns=%llu "
-      "mujoco_warnings=%llu\n",
+      "mujoco_warnings=%llu grasps=%llu empty_grasps=%llu held_item=%d\n",
       tag, static_cast<unsigned long long>(s.cycles), s.sim_time_s,
       s.link.server_link ? "linked" : "timeout", s.braking ? 1 : 0,
       static_cast<unsigned long long>(s.brake_engagements),
@@ -66,7 +67,8 @@ void print_status(const rcs::plant::Plant& plant, const rcs::rt::RtThread& rt, c
       static_cast<double>(loop.percentile(0.5)) / 1e3,
       static_cast<double>(loop.percentile(0.99)) / 1e3, static_cast<double>(loop.max_ns) / 1e3,
       static_cast<unsigned long long>(rt.stats().overruns.load()),
-      static_cast<unsigned long long>(s.mujoco_warnings));
+      static_cast<unsigned long long>(s.mujoco_warnings), static_cast<unsigned long long>(s.grasps),
+      static_cast<unsigned long long>(s.empty_grasps), s.held_item);
   std::fflush(stdout);
 }
 
@@ -110,12 +112,15 @@ bool write_stats(const std::string& path, const rcs::plant::Plant& plant,
                static_cast<long long>(rt.stats().minor_faults_after_warmup.load()));
   std::fprintf(f,
                "  \"sim_time_s\": %.6f, \"brake_engagements\": %llu, \"brake_cycles\": %llu, "
-               "\"bad_commands\": %llu, \"saturated_cycles\": %llu, \"mujoco_warnings\": %llu,\n",
+               "\"bad_commands\": %llu, \"saturated_cycles\": %llu, \"mujoco_warnings\": %llu,\n"
+               "  \"grasps\": %llu, \"empty_grasps\": %llu, \"held_item\": %d,\n",
                s.sim_time_s, static_cast<unsigned long long>(s.brake_engagements),
                static_cast<unsigned long long>(s.brake_cycles),
                static_cast<unsigned long long>(s.bad_commands),
                static_cast<unsigned long long>(s.saturated_cycles),
-               static_cast<unsigned long long>(s.mujoco_warnings));
+               static_cast<unsigned long long>(s.mujoco_warnings),
+               static_cast<unsigned long long>(s.grasps),
+               static_cast<unsigned long long>(s.empty_grasps), s.held_item);
   std::fprintf(f,
                "  \"link\": {\"reads\": %llu, \"fresh_commands\": %llu, \"stale_cycles\": %llu, "
                "\"server_timeouts\": %llu, \"checksum_errors\": %llu, \"busy_reads\": %llu, "
@@ -208,7 +213,7 @@ int main(int argc, char** argv) {
     rcs::plant::Plant plant(options);
     const auto& drive = plant.drive();
     rcs::log::info(
-        "rcs_plant: image %s, session %016llx, %d boxes (seed %llu), %d MuJoCo step(s) of %.4f s "
+        "rcs_plant: image %s, session %016llx, %d items (seed %llu), %d MuJoCo step(s) of %.4f s "
         "per %lld ns cycle, server tolerance %u cycles, drive inertia [%.3f %.3f %.3f %.3f %.3f "
         "%.3f] kg m^2",
         options.shm_name.c_str(), static_cast<unsigned long long>(plant.session()), options.boxes,

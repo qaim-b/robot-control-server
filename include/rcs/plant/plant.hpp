@@ -11,7 +11,12 @@
 //               or the safe brake (zero velocity at brake_tau_limit + gravity compensation)
 //   3. physics  Simulation::setJointTorques + step (period / timestep MuJoCo steps)
 //   4. publish  FeedbackMsg: heartbeat, q, qd, applied tau, status word, the echo of the command
-//               applied, brake bookkeeping and timestamps -> PlantLink::write_feedback()
+//               applied, brake bookkeeping and timestamps -> PlantLink::write_feedback(); then
+//               the SceneMsg (every item's pose, the held item) -> PlantLink::write_scene()
+//
+// Suction (M5): the command's tool bit drives a vacuum. Switched on, it welds the item under
+// the cup (grasp point within 15 mm of the tool point) to the tool; switched off, it releases it.
+// While the plant brakes, the vacuum keeps its state.
 //
 // step() is noexcept, allocation-free and does no I/O: MuJoCo works in its preallocated mjData
 // arena, and MuJoCo's own warning printer is replaced by a counter (it would print from the RT
@@ -39,8 +44,9 @@ struct PlantOptions {
   std::string shm_name{"/rcs_fieldbus"};
   /// Scenario seed (amc::sim::ScenarioConfig::seed).
   std::uint64_t seed{0};
-  /// Boxes on the pallet, 1..16; 0 = the cell without boxes (faster, used by tests).
-  int boxes{12};
+  /// Grocery items on the kitchen counter, 1..16; 0 = the kitchen without items (faster, used by
+  /// tests).
+  int boxes{8};
   /// Plant cycle period, ns; a whole multiple of the model's timestep (1 ms in cell.xml).
   std::int64_t period_ns{1'000'000};
   /// Plant cycles without a fresh command that reuse the previous one before the brake.
@@ -64,6 +70,9 @@ struct PlantStats {
   std::uint64_t brake_engagements{0};  ///< transitions into the brake
   std::uint64_t bad_commands{0};
   std::uint64_t saturated_cycles{0};
+  std::uint64_t grasps{0};           ///< vacuum switched on with an item under the cup
+  std::uint64_t empty_grasps{0};     ///< vacuum switched on with nothing within reach
+  std::int32_t held_item{-1};        ///< item on the cup, -1 = none
   std::uint64_t mujoco_warnings{0};  ///< process-wide MuJoCo warning count
   bool braking{false};
   bool sim_fault{false};
