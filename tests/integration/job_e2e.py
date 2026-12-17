@@ -141,6 +141,24 @@ def main() -> int:
         check(len(first.items) == 8, f"the state carries {len(first.items)} items, not 8")
         initial = [tuple(p[:3]) for p in first.items]
 
+        def wait_moving(stream, job, t0):
+            """Reads states until `job` is MOVING; fails at once if it ends before that."""
+            seen = False
+            while True:
+                s = next(stream)
+                if s.job_id == job:
+                    seen = True
+                    if s.mode == RobotMode.MOVING:
+                        return time.monotonic()
+                elif seen:
+                    time.sleep(0.5)  # the report line follows the state by a moment
+                    fail(f"job {job} ended in {s.mode.name} before MOVING\n"
+                         f"report: {report.read_text() if report.exists() else ''}\n"
+                         f"{server_out.read_text()[-3000:]}")
+                check(time.monotonic() - t0 < args.plan_timeout,
+                      f"job {job} not MOVING after {args.plan_timeout:.0f} s (mode "
+                      f"{s.mode.name}, job_id {s.job_id})\n{server_out.read_text()[-3000:]}")
+
         # --- 2. one item, to the end ---------------------------------------------------------
         item = order[0]
         t0 = time.monotonic()
@@ -187,13 +205,9 @@ def main() -> int:
         # --- 3. EStop during a job, then Reset -------------------------------------------------
         item = order[1]
         job = client.pick_place(item)
-        moving_at = None
         t0 = time.monotonic()
-        while moving_at is None:
-            s = next(stream)
-            if s.job_id == job and s.mode == RobotMode.MOVING:
-                moving_at = time.monotonic()
-            check(time.monotonic() - t0 < args.plan_timeout, f"job {job} never reached MOVING")
+        moving_at = wait_moving(stream, job, t0)
+        print(f"job {job} ({names[item]}): MOVING after {moving_at - t0:.2f} s")
         while time.monotonic() - moving_at < 0.3:
             next(stream)
         client.estop()
@@ -227,13 +241,9 @@ def main() -> int:
         # --- 4. the client goes silent mid-motion: controlled stop -------------------------------
         item = order[2]
         job = client.pick_place(item)
-        moving_at = None
         t0 = time.monotonic()
-        while moving_at is None:
-            s = next(stream)
-            if s.job_id == job and s.mode == RobotMode.MOVING:
-                moving_at = time.monotonic()
-            check(time.monotonic() - t0 < args.plan_timeout, f"job {job} never reached MOVING")
+        moving_at = wait_moving(stream, job, t0)
+        print(f"job {job} ({names[item]}): MOVING after {moving_at - t0:.2f} s")
         while time.monotonic() - moving_at < 0.3:
             next(stream)
         losses_before = scrape(info["metrics_port"], "rcs_heartbeat_losses_total")
