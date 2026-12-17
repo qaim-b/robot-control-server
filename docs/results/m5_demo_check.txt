@@ -1,0 +1,58 @@
+M5 demo stack checked from the Windows host, 2026-12-17.
+
+Stack: docker compose -f docker/compose.yml --profile demo up -d (plant + server + bridge;
+release binaries built from commit 37f2622, whose C++ is that of f5097f7), Docker Engine 29.7.2
+on Docker Desktop (WSL2, no PREEMPT_RT), Windows 11. Load average in the server container
+before the check: 1.17 1.55 1.61.
+
+1. python bench/jobs/check_m5_demo.py (Windows Python 3.13, ws://localhost:8765, Origin
+   https://arm-motion-control.vercel.app), output verbatim:
+
+   handshake with Origin https://arm-motion-control.vercel.app: accepted, hello after 5.5 ms
+   hello: rcs-bridge 0.1 / rcs_server on the MuJoCo plant | 15 bodies ( milk_carton_00, porridge_oats_01, milk_carton_02, rice_bag_03, cracker_box_04, cracker_box_05, coffee_bag_06, cracker_box_07 ) | 8 items | scene data/seed0/bundle.json
+   states in 1 s: 61 (60.0 Hz over 1.000 s of controller time), 105 pose numbers each
+   send_job milk_carton_02 -> {'type': 'ack', 'id': 'c1', 'cmd': 'send_job', 'job': 'J1'} in 4.0 ms
+   status moving after 0.15 s: job {'id': 'J1', 'item': 'milk_carton_02', 'phase': 'Moving', 'progress': None}
+   job done after 5.24 s; milk_carton_02 streamed from (0.738, 0.082, 0.104) to (-0.586, 0.075, 0.224), 1.330 m, highest z 0.937 m, over 345 states
+   send_job milk_carton_00 -> {'type': 'ack', 'id': 'c2', 'cmd': 'send_job', 'job': 'J2'}
+   estop -> {'type': 'ack', 'id': 'c3', 'cmd': 'estop'} in 3.1 ms
+   event -> {'type': 'event', 't': 58.466727, 'kind': 'stop', 'label': 'Emergency stop'}
+   status estop after 7.5 ms
+   arm still (max |qd| < 0.01 rad/s in the stream) 16 ms after the EStop was sent
+   reset -> {'type': 'ack', 'id': 'c4', 'cmd': 'reset'}
+   status idle 106 ms after the reset
+   metrics: rcs_bridge_api_request_timeouts_total 0
+   metrics: rcs_bridge_heartbeats_sent_total 83
+   metrics: rcs_bridge_heartbeat_replies_total 83
+   metrics: rcs_bridge_states_without_items_total 0
+   metrics: rcs_bridge_commands_total{cmd="send_job",result="ack"} 2
+   metrics: rcs_bridge_commands_total{cmd="estop",result="ack"} 1
+   PASS
+
+   The server's job report for the two jobs (/ws/build/robot-control-server/logs/jobs.jsonl):
+   job 1 pick_place milk_carton_02: done, 11 motions, command to first motion 0.150 s
+     (planning 0.119 s), job 5.089 s, idle gaps 0.000 s.
+   job 2 pick_place milk_carton_00: aborted (EStop 1 s into the motion), command to first
+     motion 0.102 s (planning 0.078 s), 1.013 s of motion before the EStop.
+   Server log: Moving -> EStop (EStopPressed) at cycle 61016, EStop -> Recovering (Reset) at
+   61032, Recovering -> Idle (RecoveryDone) at 61131.
+
+2. The whole kitchen through the compose "job" profile, after
+   docker compose -f docker/compose.yml --profile demo restart plant server
+   (puts the items back on the counter), then
+   docker compose -f docker/compose.yml --profile demo --profile job run --rm client
+   (bench/jobs/job_client.py --items all, pinging every 20 ms from its own container):
+
+   run 1 (load average 1.48 1.56 1.61): FAILED. Fault(overrun_storm) at cycle 36177 after 57 of
+     81 motions, 13.452 s into the job; 3 of 8 items placed, nothing held; the client exited 1
+     with outcome "fault", fault_code 3. The server's wake-up p99 was 1.4-1.8 ms during this
+     run (0.27-0.28 ms in the idle minute before) and the plant's 1.9-2.8 ms: the VM was
+     stalling both loops. The brake stop logged 0.0 ms and 0.0000 rad of travel.
+   run 2, straight after (load average 2.16 1.75 1.67): done. 81 motions, command to first
+     motion 0.513 s (planning 0.486 s for 8 items, 49 segments), job 40.065 s, idle gaps
+     0.000 s; the plant counted 8 grasps, 0 empty grasps, nothing held. Server since its
+     restart: 132 overruns, wake p99 303.1 us, max 13626.8 us; link: max stale streak 91
+     cycles (tolerance 100), plant_lost 0.
+
+Not checked here: the hosted page itself in a browser (the check above speaks the viewer's
+protocol with its Origin header, but no browser rendered the scene).
