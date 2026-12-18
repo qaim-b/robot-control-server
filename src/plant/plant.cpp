@@ -122,6 +122,15 @@ struct Plant::Impl {
       half_height[static_cast<std::size_t>(i)] =
           0.5 * sim.scenario().boxes[static_cast<std::size_t>(i)].size.z();
     }
+    // Payload for the drive's gravity compensation. A held item hangs on the tool through the
+    // weld constraint, so its weight is not in qfrc_bias of the arm dofs. The drive adds it
+    // itself, as a real controller does once the payload mass is set.
+    tool_body = mj_name2id(&m, mjOBJ_BODY, "suction_tool");
+    for (int i = 0; i < num_items; ++i) {
+      item_body[static_cast<std::size_t>(i)] = mj_name2id(
+          &m, mjOBJ_BODY, sim.scenario().boxes[static_cast<std::size_t>(i)].name.c_str());
+    }
+    jacp.assign(3 * nv, 0.0);
 
     drive.brake_tau_limit = options.brake_tau_limit;
     drive.velocity_gain = options.velocity_gain;
@@ -144,6 +153,11 @@ struct Plant::Impl {
   JointVector home{};
   int num_items{0};
   std::array<double, fieldbus::kMaxSceneItems> half_height{};
+  int tool_body{-1};
+  std::array<int, fieldbus::kMaxSceneItems> item_body{};
+  std::vector<mjtNum> jacp;  // 3 x nv, allocated once for add_payload_bias()
+
+  void add_payload_bias(JointVector& bias) noexcept;
 
   // RT-thread state.
   std::uint64_t heartbeat{0};
@@ -206,6 +220,32 @@ void Plant::Impl::apply_tool(bool on) noexcept {
   held_item.store(best, std::memory_order_relaxed);
 }
 
+// Torque that holds the held item against gravity: -J^T (m g), with J the translational Jacobian
+// of the tool body at the item's centre of mass. Nothing held: no change.
+void Plant::Impl::add_payload_bias(JointVector& bias) noexcept {
+  const int held = sim.attachedBox();
+  if (held < 0 || held >= num_items || tool_body < 0) {
+    return;
+  }
+  const int b = item_body[static_cast<std::size_t>(held)];
+  if (b < 0) {
+    return;
+  }
+  const mjModel& m = sim.model();
+  const mjData& d = sim.data();
+  const double mass = m.body_mass[b];
+  mj_jac(&m, &d, jacp.data(), nullptr, d.xipos + 3 * b, tool_body);
+  const auto nv = static_cast<std::size_t>(m.nv);
+  for (std::size_t i = 0; i < kNumJoints; ++i) {
+    const auto c = static_cast<std::size_t>(dof[i]);
+    double t = 0.0;
+    for (std::size_t k = 0; k < 3; ++k) {
+      t -= jacp[k * nv + c] * mass * m.opt.gravity[k];
+    }
+    bias[i] += t;
+  }
+}
+
 void Plant::Impl::publish_scene() noexcept {
   fieldbus::SceneMsg scene{};
   scene.heartbeat = heartbeat;
@@ -241,6 +281,7 @@ rt::CycleResult Plant::Impl::step(const rt::CycleInfo& info) noexcept {
     qd[i] = qd_now[static_cast<int>(i)];
     bias[i] = d.qfrc_bias[dof[i]];
   }
+  add_payload_bias(bias);
 
   std::uint32_t status = 0;
   bool apply = in.apply;

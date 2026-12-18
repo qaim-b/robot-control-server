@@ -14,8 +14,11 @@
 //
 // Gravity compensation g comes from MuJoCo's bias force (qfrc_bias: gravity plus Coriolis and
 // centrifugal terms) of the previous step: the simulated drive has a perfect model of the arm, as
-// the UR controller has of its own arm. In torque mode no gravity is added: the controller owns
-// the whole torque (M5's computed-torque control).
+// the UR controller has of its own arm. A held item adds the gravity torque of its mass at its
+// centre (Plant adds it to the bias), as when the payload is set on the UR controller. Without
+// it the item's weight shows up as a steady velocity error of the P-only loop, and the brake lets
+// a loaded arm creep down at about 0.01 rad/s. In torque mode no gravity is added: the controller
+// owns the whole torque (M5's computed-torque control).
 #pragma once
 
 #include <cstdint>
