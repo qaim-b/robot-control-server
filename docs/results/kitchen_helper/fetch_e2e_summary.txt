@@ -1,0 +1,13 @@
+# 2026-12-18T00:22:38Z, rcs 6e91b42, amc b9419ae; Docker Desktop (WSL2), not a real-time kernel
+single fetches, fresh kitchen each: 16 of 16 fetched
+item       fetched  job time (s)      command to first motion (s)  rest error (mm)
+rice       2/2      5.63-5.71         0.11-0.15                    2.11-2.11
+pasta      2/2      5.31-5.46         0.09-0.12                    2.11-2.11
+sugar      2/2      5.19-5.20         0.09-0.14                    2.11-2.11
+crackers   2/2      6.52-6.52         0.10-0.13                    2.11-2.11
+cereal     2/2      4.77-4.82         0.06-0.07                    2.11-2.11
+oats       2/2      4.99-4.99         0.05-0.07                    2.11-2.11
+coffee     2/2      5.27-5.27         0.06-0.14                    2.11-2.11
+tea        2/2      5.14-5.14         0.08-0.13                    2.11-2.11
+job time over all single fetches: median 5.24 s, max 6.52 s
+sequence in one kitchen (three handover spots): rice fetched, tea fetched, cereal fetched, oats NOT fetched (planning failed: no handover spot for oats (handover 0: no f)
