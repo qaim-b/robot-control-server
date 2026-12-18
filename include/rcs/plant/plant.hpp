@@ -47,6 +47,9 @@ struct PlantOptions {
   /// Grocery items on the kitchen counter, 1..16; 0 = the kitchen without items (faster, used by
   /// tests).
   int boxes{8};
+  /// A fixed kitchen file (amc::sim::loadKitchen; "standard" = amc's standard kitchen): its
+  /// items stand in their shelf spots, and seed and boxes are ignored. Empty = seeded kitchen.
+  std::string kitchen;
   /// Plant cycle period, ns; a whole multiple of the model's timestep (1 ms in cell.xml).
   std::int64_t period_ns{1'000'000};
   /// Plant cycles without a fresh command that reuse the previous one before the brake.

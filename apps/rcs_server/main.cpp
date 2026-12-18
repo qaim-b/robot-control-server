@@ -71,6 +71,7 @@ struct Options {
   // Kitchen and job pipeline (M5).
   std::uint64_t seed{0};
   int items{8};
+  std::string kitchen;
   bool pipeline{true};
   std::string job_report;
   std::size_t stream_chunks{128};
@@ -117,6 +118,9 @@ void usage(std::FILE* out) {
       "                           stalls the plant needs more, see docs/notes/M3-fieldbus.md)\n"
       "  --seed S                 kitchen seed; must match the plant's --seed (default 0)\n"
       "  --items N                grocery items; must match the plant's --boxes (default 8)\n"
+      "  --kitchen FILE           a fixed kitchen (amc kitchen file, or 'standard'); must match\n"
+      "                           the plant's --kitchen. Jobs then fetch items from the shelves\n"
+      "                           to the counter; --seed and --items are ignored\n"
       "  --no-pipeline            prepare each motion only after the previous one ended\n"
       "  --job-report PATH        append one JSON line per job (timing, gaps, item poses)\n"
       "  --stream-chunks N        trajectory pool, chunks of 128 ms (power of two, default 128)\n"
@@ -248,6 +252,8 @@ std::optional<Options> parse(int argc, char** argv) {
       o.seed = std::stoull(value());
     } else if (arg == "--items") {
       o.items = std::stoi(value());
+    } else if (arg == "--kitchen") {
+      o.kitchen = value();
     } else if (arg == "--no-pipeline") {
       o.pipeline = false;
     } else if (arg == "--job-report") {
@@ -460,6 +466,7 @@ int run(const Options& o) {
 
   // --- the job pipeline (M5) -------------------------------------------------------------------
   std::string ready_extra;
+  int num_items = o.items;  // a fixed kitchen (--kitchen) has its own count
 #if RCS_SERVER_WITH_JOBS
   std::unique_ptr<rcs::jobs::JobPlanner> planner;
   std::unique_ptr<rcs::jobs::ComputedTorqueTracker> tracker;
@@ -467,10 +474,12 @@ int run(const Options& o) {
     rcs::jobs::PlannerConfig pc;
     pc.seed = o.seed;
     pc.items = o.items;
+    pc.kitchen = o.kitchen;
     pc.pipelined = o.pipeline;
     pc.report_path = o.job_report;
     pc.overruns = [&rt] { return rt.stats().overruns.load(); };
     planner = std::make_unique<rcs::jobs::JobPlanner>(pc, cycle, scene_reader);
+    num_items = planner->num_items();
     if (shm != nullptr) {
       // The plant must run the same kitchen.
       rcs::fieldbus::SceneMsg scene{};
@@ -494,9 +503,10 @@ int run(const Options& o) {
       order.push_back(std::to_string(i));
     }
     ready_extra += "items=" + join(planner->item_names()) + "\npick_order=" + join(order) + "\n";
-    rcs::log::info("job pipeline: kitchen seed %llu, %d items, %s, %zu-chunk stream, %s tracking",
-                   static_cast<unsigned long long>(o.seed), o.items,
-                   o.pipeline ? "pipelined" : "NOT pipelined", control.stream_chunks,
+    rcs::log::info("job pipeline: %s, %d items, %s, %zu-chunk stream, %s tracking",
+                   o.kitchen.empty() ? ("kitchen seed " + std::to_string(o.seed)).c_str()
+                                     : ("fixed kitchen " + o.kitchen).c_str(),
+                   num_items, o.pipeline ? "pipelined" : "NOT pipelined", control.stream_chunks,
                    tracker ? "computed-torque" : "velocity");
   }
   rcs::jobs::JobQueue* job_queue = planner.get();
@@ -554,7 +564,7 @@ int run(const Options& o) {
     ac.router_endpoint = o.api_router;
     ac.pub_endpoint = o.api_pub;
     ac.publish_rate_hz = o.publish_hz;
-    ac.handler.limits.num_boxes = static_cast<std::uint32_t>(o.items);
+    ac.handler.limits.num_boxes = static_cast<std::uint32_t>(num_items);
     api_server = std::make_unique<rcs::api::ApiServer>(ac, backend, backend);
     api_server->start();
     rcs::log::info("API: requests %s, state stream %s", api_server->router_endpoint().c_str(),

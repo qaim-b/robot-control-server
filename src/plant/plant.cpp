@@ -40,6 +40,10 @@ PlantOptions validated(PlantOptions options) {
 }
 
 amc::sim::Simulation make_simulation(const PlantOptions& options) {
+  if (!options.kitchen.empty()) {
+    return amc::sim::Simulation::create(amc::sim::loadKitchen(
+        options.kitchen == "standard" ? amc::sim::standardKitchenPath() : options.kitchen));
+  }
   if (options.boxes == 0) {
     return amc::sim::Simulation::fromXmlFile(amc::sim::defaultCellXmlPath());
   }

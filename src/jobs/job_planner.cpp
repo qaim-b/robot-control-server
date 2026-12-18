@@ -5,11 +5,13 @@
 #include <amc/collision/path_check.hpp>
 #include <amc/dynamics/dynamics_model.hpp>
 #include <amc/kinematics/forward_kinematics.hpp>
+#include <amc/planning/fetch.hpp>
 #include <amc/planning/pick_place.hpp>
 #include <amc/planning/random.hpp>
 #include <amc/planning/rrt_connect.hpp>
 #include <amc/planning/shortcut.hpp>
 #include <amc/sim/cell_obstacles.hpp>
+#include <amc/sim/kitchen.hpp>
 #include <amc/sim/simulation.hpp>
 #include <amc/trajectory/spline_path.hpp>
 #include <amc/trajectory/toppra.hpp>
@@ -144,7 +146,18 @@ struct MotionMeta {
   std::uint64_t end_cycle{0};
 };
 
+// kCounter: at its initial pose (on the counter in a seeded kitchen, in its shelf spot in a
+// fixed kitchen); kShelf: anywhere else, an obstacle where it is (put away on a shelf, or
+// fetched to the counter).
 enum class ItemState : std::uint8_t { kCounter, kHeld, kShelf };
+
+amc::sim::Kitchen load_kitchen(const PlannerConfig& cfg) {
+  if (cfg.kitchen.empty()) {
+    return {};
+  }
+  return amc::sim::loadKitchen(cfg.kitchen == "standard" ? amc::sim::standardKitchenPath()
+                                                         : cfg.kitchen);
+}
 
 }  // namespace
 
@@ -156,7 +169,8 @@ struct JobPlanner::Impl {
         cycle(c),
         stream(checked_stream(c)),
         scene_reader(std::move(reader)),
-        sim(make_sim(config)),
+        kitchen(load_kitchen(config)),
+        sim(make_sim(config, kitchen)),
         cell(amc::sim::makeCellCollisionModel(sim.model(), sim.scenario())),
         nominal(sim.robot()),
         limits(trajectory::KinematicLimits::ur5e()) {
@@ -194,7 +208,10 @@ struct JobPlanner::Impl {
     return *c.stream();
   }
 
-  static amc::sim::Simulation make_sim(const PlannerConfig& cfg) {
+  static amc::sim::Simulation make_sim(const PlannerConfig& cfg, const amc::sim::Kitchen& k) {
+    if (!k.items.empty()) {
+      return amc::sim::Simulation::create(k);  // a fixed kitchen: its own item count
+    }
     if (cfg.items < 1 || cfg.items > static_cast<int>(fieldbus::kMaxSceneItems)) {
       throw std::invalid_argument("JobPlanner: items must be 1..16");
     }
@@ -618,18 +635,92 @@ struct JobPlanner::Impl {
     rcs::log::info("job %llu: planned %zu items in %.3f s: %zu segments, %d deferrals",
                    static_cast<unsigned long long>(run.spec.id), plan.boxes.size(), run.planning_s,
                    plan.segments.size(), plan.deferrals);
+    execute(run, plan, base, sub_ids, sub, todo, options);
+  }
 
+  // Fixed kitchen (PlannerConfig::kitchen): every requested item still in its shelf spot is
+  // fetched to a handover spot on the counter (amc::planning::planFetch), one after the other in
+  // the request's order, each planned in the world the previous ones leave.
+  void plan_fetch(Run& run) {
+    const amc::sim::Scenario& scenario = sim.scenario();
+    std::vector<int> todo;
+    for (const int i : run.spec.items) {
+      if (item_state[static_cast<std::size_t>(i)] == ItemState::kCounter &&
+          std::find(todo.begin(), todo.end(), i) == todo.end()) {
+        todo.push_back(i);
+      } else {
+        run.skipped.push_back(i);
+      }
+    }
+    if (held_item() >= 0) {
+      run.failure = "item " + names[static_cast<std::size_t>(held_item())] +
+                    " is on the suction cup (left there by an aborted job)";
+      return;
+    }
+    if (todo.empty()) {
+      return;
+    }
+    planning::PickPlaceOptions options;
+    options.seed = config.seed;
+    options.start = start_configuration();
+    options.return_home = true;
+    planning::PickPlacePlan plan;
+    planning::SceneState world = world_scene();
+    const auto t0 = std::chrono::steady_clock::now();
+    for (const int item : todo) {
+      const amc::collision::CollisionChecker base =
+          planning::sceneChecker(cell.checker, cell.box_ids, scenario, world);
+      planning::PickPlacePlan one =
+          planning::planFetch(base, cell.box_ids, scenario, item, kitchen.handover, options);
+      if (!one.success) {
+        run.planning_s =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        run.failure = "planning failed: " + one.failure;
+        return;
+      }
+      // The fetch's scenes are relative to `world`; merge it in so that every segment's scene
+      // is relative to the cell (sceneChecker applies removals, then placements).
+      for (planning::PathSegment& seg : one.segments) {
+        seg.scene.removed_boxes.insert(seg.scene.removed_boxes.begin(), world.removed_boxes.begin(),
+                                       world.removed_boxes.end());
+        seg.scene.placed.insert(seg.scene.placed.begin(), world.placed.begin(), world.placed.end());
+        plan.segments.push_back(std::move(seg));
+      }
+      const amc::Pose placed = one.boxes[0].place_pose;
+      world.removed_boxes.push_back(item);
+      world.placed.push_back(planning::PlacedBox{item, placed});
+      run.order += (run.order.empty() ? "" : ",") + names[static_cast<std::size_t>(item)];
+      run.planned_places.emplace_back(item, placed);
+      plan.boxes.push_back(std::move(one.boxes[0]));
+    }
+    run.planning_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    rcs::log::info("job %llu: planned fetching %zu items in %.3f s: %zu segments",
+                   static_cast<unsigned long long>(run.spec.id), plan.boxes.size(), run.planning_s,
+                   plan.segments.size());
+    std::vector<int> identity(scenario.boxes.size());
+    for (std::size_t i = 0; i < identity.size(); ++i) {
+      identity[i] = static_cast<int>(i);
+    }
+    execute(run, plan, cell.checker, cell.box_ids, scenario, identity, options);
+  }
+
+  // Times and streams a planned job, segment by segment. Segment scenes are relative to `base`
+  // with obstacle ids `ids` for the items of `sc`; item_of maps an item of `sc` to the world's.
+  void execute(Run& run, const planning::PickPlacePlan& plan,
+               const amc::collision::CollisionChecker& base, std::span<const int> ids,
+               const amc::sim::Scenario& sc, const std::vector<int>& item_of,
+               const planning::PickPlaceOptions& options) {
     for (std::size_t i = 0; i < plan.segments.size(); ++i) {
       const planning::PathSegment& s = plan.segments[i];
-      const int item = s.box >= 0 ? todo[static_cast<std::size_t>(s.box)] : -1;
+      const int item = s.box >= 0 ? item_of[static_cast<std::size_t>(s.box)] : -1;
       const amc::collision::CollisionChecker checker =
-          planning::sceneChecker(base, sub_ids, sub, s.scene);
+          planning::sceneChecker(base, ids, sc, s.scene);
       const double margin = s.cartesian ? options.cartesian.margin : options.rrt.margin;
       amc::dynamics::DynamicsModel model = nominal;
       PayloadSpec payload;
       std::uint8_t tool = 0;
       if (s.scene.held_box >= 0) {
-        const amc::sim::BoxSpec& box = sub.boxes[static_cast<std::size_t>(s.scene.held_box)];
+        const amc::sim::BoxSpec& box = sc.boxes[static_cast<std::size_t>(s.scene.held_box)];
         const amc::dynamics::Payload p =
             amc::dynamics::Payload::solidBox(box.mass, box.size, s.scene.tool_T_box);
         model.setPayload(p);
@@ -644,7 +735,7 @@ struct JobPlanner::Impl {
         continue;
       }
       const amc::JointVector& q = s.waypoints.back();
-      const amc::sim::BoxSpec& box = sub.boxes[static_cast<std::size_t>(s.box)];
+      const amc::sim::BoxSpec& box = sc.boxes[static_cast<std::size_t>(s.box)];
       if (s.action_at_end == planning::SegmentAction::kGrasp) {
         // The tool_T_box of the lift that follows (the grasp as planned).
         const amc::Pose tool_T_box = i + 1 < plan.segments.size()
@@ -832,7 +923,9 @@ struct JobPlanner::Impl {
     skipped += "]";
     std::ostringstream line;
     line << "{\"job_id\":" << run.spec.id << ",\"kind\":\""
-         << (run.spec.kind == JobSpec::Kind::kMoveJ ? "movej" : "pick_place")
+         << (run.spec.kind == JobSpec::Kind::kMoveJ ? "movej"
+             : kitchen.items.empty()                ? "pick_place"
+                                                    : "fetch")
          << "\",\"seed\":" << config.seed << ",\"items\":" << config.items
          << ",\"pipelined\":" << (config.pipelined ? "true" : "false") << ",\"outcome\":\""
          << control::to_string(verdict) << "\",\"failure\":\"" << json_escape(run.failure)
@@ -874,6 +967,8 @@ struct JobPlanner::Impl {
     try {
       if (run.spec.kind == JobSpec::Kind::kMoveJ) {
         plan_movej(run);
+      } else if (!kitchen.items.empty()) {
+        plan_fetch(run);
       } else {
         plan_pick_place(run);
       }
@@ -909,6 +1004,7 @@ struct JobPlanner::Impl {
   control::ControlCycle& cycle;
   motion::TrajectoryStream& stream;
   SceneReader scene_reader;
+  amc::sim::Kitchen kitchen;  // empty: the seeded kitchen of config.seed / config.items
   amc::sim::Simulation sim;
   amc::sim::CellCollisionModel cell;
   amc::dynamics::DynamicsModel nominal;
@@ -1007,6 +1103,13 @@ const std::vector<std::string>& JobPlanner::item_names() const noexcept {
 }
 
 std::vector<int> JobPlanner::pick_order() const {
+  if (!impl_->kitchen.items.empty()) {
+    std::vector<int> order(impl_->kitchen.items.size());  // a fetch goes in request order
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      order[i] = static_cast<int>(i);
+    }
+    return order;
+  }
   return planning::pickOrder(impl_->sim.scenario());
 }
 

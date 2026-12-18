@@ -55,6 +55,10 @@ namespace rcs::jobs {
 struct PlannerConfig {
   std::uint64_t seed{0};  ///< kitchen scenario seed: must match the plant's --seed
   int items{8};           ///< grocery items: must match the plant's --boxes
+  /// A fixed kitchen file (amc::sim::loadKitchen; "standard" = amc's standard kitchen). When
+  /// set, seed and items are ignored, and a PickPlace or RunJob fetches its items from their
+  /// shelf spots to the kitchen's handover spots on the counter (amc::planning::planFetch).
+  std::string kitchen;
   bool pipelined{true};
   double settle_s{0.2};  ///< hold before and after a grasp or release, s
   int grid{1000};        ///< TOPP-RA stages, SplinePath::knotGrid(grid, knot_stages)
@@ -100,7 +104,8 @@ class JobPlanner final : public JobQueue {
   // --- any thread (immutable after construction) ----------------------------------------------
   [[nodiscard]] const amc::RobotModel& robot() const noexcept;
   [[nodiscard]] const std::vector<std::string>& item_names() const noexcept;
-  /// amc's preferred pick order for the fresh kitchen (planning may defer items).
+  /// amc's preferred pick order for the fresh kitchen (planning may defer items); with a fixed
+  /// kitchen, file order (a fetch follows the request's order).
   [[nodiscard]] std::vector<int> pick_order() const;
   /// Compares a scene with this kitchen: "" if it has as many items and at least one stands at
   /// its initial pose, else what differs (a plant started with another --seed or --boxes).

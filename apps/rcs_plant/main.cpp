@@ -34,6 +34,8 @@ void usage(std::FILE* out) {
       "  --shm NAME             process image name (default /rcs_fieldbus)\n"
       "  --seed S               scenario seed (default 0)\n"
       "  --boxes N              grocery items on the counter, 0..16 (default 8; 0 = none)\n"
+      "  --kitchen FILE         a fixed kitchen instead (amc kitchen file, or 'standard'): its\n"
+      "                         items stand on the shelves; --seed and --boxes are ignored\n"
       "  --period-us N          plant cycle period in microseconds (default 1000)\n"
       "  --server-tolerance N   cycles without a fresh command before the brake (default 1)\n"
       "  --priority P           SCHED_FIFO priority, 0 = SCHED_OTHER (default 80)\n"
@@ -169,6 +171,8 @@ int main(int argc, char** argv) {
         options.shm_name = value();
       } else if (arg == "--seed") {
         options.seed = std::stoull(value());
+      } else if (arg == "--kitchen") {
+        options.kitchen = value();
       } else if (arg == "--boxes") {
         options.boxes = std::stoi(value());
       } else if (arg == "--period-us") {
@@ -212,6 +216,10 @@ int main(int argc, char** argv) {
   try {
     rcs::plant::Plant plant(options);
     const auto& drive = plant.drive();
+    if (!options.kitchen.empty()) {
+      rcs::log::info("rcs_plant: fixed kitchen %s (the --seed and --boxes below are not used)",
+                     options.kitchen.c_str());
+    }
     rcs::log::info(
         "rcs_plant: image %s, session %016llx, %d items (seed %llu), %d MuJoCo step(s) of %.4f s "
         "per %lld ns cycle, server tolerance %u cycles, drive inertia [%.3f %.3f %.3f %.3f %.3f "

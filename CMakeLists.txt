@@ -40,7 +40,7 @@ set(RCS_AMC_GIT_REPOSITORY "/ws/arm-motion-control" CACHE STRING
     "arm-motion-control git repository: local path or URL")
 # The pin is a normal variable, so bumping it here also takes effect in existing build trees.
 # RCS_AMC_GIT_TAG_OVERRIDE (cache) builds against another commit without editing this file.
-set(_rcs_amc_pinned_tag "5a2a2da05789bf9c5c7bd993792db0bf63307a8a")  # kitchen: planning, TOPP-RA, control
+set(_rcs_amc_pinned_tag "b9419ae18a6a0a98686b572a3d7d85c99a4470ac")  # kitchen-helper: fixed kitchen, planFetch
 set(RCS_AMC_GIT_TAG_OVERRIDE "" CACHE STRING
     "arm-motion-control commit to build against instead of the pinned one (empty = pinned)")
 if(RCS_AMC_GIT_TAG_OVERRIDE)
