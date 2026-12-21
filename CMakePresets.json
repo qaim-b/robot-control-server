@@ -49,7 +49,7 @@
     {
       "name": "tsan",
       "displayName": "Debug, clang 18, ThreadSanitizer",
-      "description": "clang because gcc 13's TSan runtime aborts on kernels with vm.mmap_rnd_bits=32. Non-PIE executables and scripts/tsan_launcher.sh work around the TSan start-up failure under Docker's default seccomp profile (see docs/notes/M0-foundation.md).",
+      "description": "clang because gcc 13's TSan runtime aborts on kernels with vm.mmap_rnd_bits=32. Non-PIE executables and scripts/tsan_launcher.sh work around the TSan start-up failure under Docker's default seccomp profile.",
       "inherits": "clang",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",

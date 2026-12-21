@@ -15,8 +15,7 @@
 | clang-dev | ok | ok | 98% tests passed, 4 tests failed out of 245; failed: 113 - FaultInjection.ResetFromFaultGoesThroughRecoveringToIdle (Failed);213 - StalledSubscriber.InprocQueueIsCappedByTheHighWaterMark (Failed);234 - Transports/Server.StateIsPublishedAtTheConfiguredRate/"tcp" (Failed);237 - api_python_client (Failed); |
 
 Skipped tests: `AllocGuardDeathTest.*` in release (the allocation guard is compiled out);
-`RtThread.NoPageFaultsAfterWarmup` in tsan (the TSan runtime's own trace buffers fault in;
-see docs/notes/M1-rt-loop.md).
+`RtThread.NoPageFaultsAfterWarmup` in tsan (the TSan runtime's own trace buffers fault in).
 
 Logs: `/ws/build/robot-control-server/logs/<preset>.{configure,build,test}.log` (in the build volume).
 

@@ -9,7 +9,7 @@
 //   other side's index and reloads the shared atomic only when the cache says full/empty, so in
 //   steady state a push or pop touches no cache line that the other core is writing.
 // - Ordering is acquire/release only (no seq_cst); the reason for each memory_order is in the
-//   comments marked (P1)..(P5), (C1)..(C5) and in docs/notes/M2-lock-free.md.
+//   comments marked (P1)..(P5), (C1)..(C5).
 //
 // Contract: exactly one thread calls the producer functions (try_push) and exactly one thread
 // calls the consumer functions (try_pop, front, pop_front) at any time. The observers

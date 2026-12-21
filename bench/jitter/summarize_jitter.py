@@ -24,7 +24,7 @@ COLORS = ["#257de0", "#f47230", "#00b894"]
 DASHES = ["-", "--", "-."]
 INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 
-# PREEMPT_RT targets from PLAN.md M1. They only apply on a PREEMPT_RT kernel.
+# PREEMPT_RT targets for the 1 kHz loop. They only apply on a PREEMPT_RT kernel.
 TARGET_MAX_US = 100.0
 TARGET_P999_US = 50.0
 
@@ -86,7 +86,7 @@ def write_summary(directory, runs):
         )
     lines += [
         "",
-        "## Against the PREEMPT_RT targets (PLAN.md M1)",
+        "## Against the PREEMPT_RT targets",
         "",
         "Targets: max < 100 µs and p99.9 < 50 µs, **on a PREEMPT_RT kernel**. "
         "This machine is not one, so the targets are not applicable here; the measured values "

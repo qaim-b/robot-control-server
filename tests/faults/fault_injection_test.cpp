@@ -7,7 +7,7 @@
 // (bench/safety/run_faults.sh turns the JSON report into docs/results/m6_fault_injection.md).
 //
 // Faults that need later milestones (kill the plant, flood the API, malformed messages, full job
-// queue, planning failure, collision) are listed in docs/notes/M6-safety.md; they are not faked.
+// queue, planning failure, collision) are not covered in this file; they are not faked.
 #include <gtest/gtest.h>
 #include <unistd.h>
 

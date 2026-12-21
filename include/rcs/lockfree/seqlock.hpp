@@ -29,7 +29,6 @@
 //     always detected.
 //   - Using `seq.load(acquire)` for R4 instead of the fence would be a bug: acquire stops later
 //     accesses moving *up* past R4, but not the R2 loads moving *down* past it.
-// See docs/notes/M2-lock-free.md for the line-by-line explanation.
 #pragma once
 
 #include <array>

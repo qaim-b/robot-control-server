@@ -313,8 +313,7 @@ On `--metrics-port` (default 9101), in the existing registry and exporter (`rcs/
 Results are in `docs/results/bridge/`: `presets.txt` (every preset), `e2e_release.txt` and
 `slow_viewer_release.txt` (the two integration checks with their numbers), `fuzz.txt` (120 s,
 474k inputs, no crash), `compose_demo.txt` (the demo stack from the host),
-`fk_bundle_check.txt` (FK reference vs the viewer's recording). The learning note is
-`docs/notes/bridge-live-viewer.md`.
+`fk_bundle_check.txt` (FK reference vs the viewer's recording).
 
 ## Known limits
 

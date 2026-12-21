@@ -98,7 +98,7 @@ def main() -> int:
     print(f"\nTrials retried (spoiled before the trigger, e.g. a spurious heartbeat loss on the "
           f"busy VM): {retries}. SCHED_FIFO in every trial: "
           f"{'yes' if all(t['sched_fifo'] for t in doc['trials']) else 'no'}.")
-    print("\nPLAN.md acceptance check (heartbeat loss at full speed): see the heartbeat / 100 % "
+    print("\nAcceptance check (heartbeat loss at full speed): see the heartbeat / 100 % "
           "row. The controlled stop is a joint-space synchronized ramp; path-exact stopping "
           "(decelerating along the planned Cartesian path) needs the M5 trajectory.")
     print(f"\n**Overall: {'PASS' if all_pass else 'FAIL'}**")

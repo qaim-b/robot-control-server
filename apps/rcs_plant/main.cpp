@@ -4,7 +4,7 @@
 // counter, shelves) on its own 1 kHz RtThread. Every cycle it reads the server's command from the
 // process image, applies it through the simulated drive (or its safe brake when the server is
 // gone) and the suction valve, steps the physics and publishes the measured state and the item
-// poses. See rcs/plant/plant.hpp and docs/notes/M3-fieldbus.md.
+// poses. See rcs/plant/plant.hpp.
 #include <signal.h>
 
 #include <atomic>

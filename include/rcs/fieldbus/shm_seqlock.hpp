@@ -1,7 +1,7 @@
 // ShmSeqlock: the M2 seqlock, laid out to live in POSIX shared memory between two processes.
 //
-// The algorithm and every memory order are those of rcs/lockfree/seqlock.hpp (proof in
-// docs/notes/M2-lock-free.md):
+// The algorithm and every memory order are those of rcs/lockfree/seqlock.hpp (reasoning in
+// the comments there):
 //
 //   writer                                   reader
 //   (W1) s = seq.load(relaxed)               (R1) s1 = seq.load(acquire); fail if odd

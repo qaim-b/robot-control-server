@@ -1,5 +1,5 @@
 // Records the machine, kernel and build a benchmark ran on, so every saved number carries its
-// context (PLAN.md rule 2).
+// context.
 #pragma once
 
 #include <sys/utsname.h>

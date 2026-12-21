@@ -70,7 +70,7 @@ Example (`MoveJ`), shown as JSON:
 | `MoveL` | `pose`: `{"position": float[3] m, "orientation": float[4] (w, x, y, z), unit quaternion}`; `speed_scale`: float in (0, 1] | queue a straight-line tool move. `rcs_server` answers `REJECTED`: its job pipeline (M5) plans joint-space and pick-and-place jobs only | `{"job_id": uint}` |
 | `PickPlace` | `box_id`: uint in [0, `num_boxes`) | queue a pick-and-place of one item (box) | `{"job_id": uint}` |
 | `RunJob` | `box_ids`: uint[1..64], each in [0, `num_boxes`), no duplicates | queue one pick-and-place job over these items. `rcs_server` puts all of them away in one job but chooses the order itself (amc's sequencer: tallest first, deferring an item it cannot plan yet), see below | `{"job_id": uint}` |
-| `Stop` | none | controlled stop: drop queued motions; every joint decelerates within its limits so that all stop together (a joint-space stop from the current state, not yet along the planned path: `docs/notes/M6-safety.md`) | `{}` |
+| `Stop` | none | controlled stop: drop queued motions; every joint decelerates within its limits so that all stop together (a joint-space stop from the current state, not yet along the planned path) | `{}` |
 | `EStop` | none | emergency stop: immediate brake, latched until `Reset`. Never `BUSY` | `{}` |
 | `Reset` | none | clear a fault or the EStop latch | `{}` |
 | `SetPayload` | `mass`: float kg in [0, 5]; `com`: float[3] m, \|com\| ≤ 0.5 | set the payload on the flange. `rcs_server` accepts and keeps it but does not use it: its planner and controller put each held item's own mass and inertia on the tool at the grasp and remove it at the release | `{}` |
@@ -97,7 +97,7 @@ server.
 
 ### Jobs on `rcs_server` (M5)
 
-`rcs_server` (with arm-motion-control, `docs/notes/M5-job-pipeline.md`) turns `MoveJ`,
+`rcs_server` (built with arm-motion-control) turns `MoveJ`,
 `PickPlace` and `RunJob` into jobs for its planner thread:
 
 - **Accepted** (`OK`, `job_id`): the job is queued. The queue holds 4 jobs behind the running

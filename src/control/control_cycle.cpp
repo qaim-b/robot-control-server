@@ -466,7 +466,7 @@ void ControlCycle::on_enter(State to, State from, Event event) noexcept {
       break;
     case State::kStopping:
       // Joint-space stop from the measured state. Not path-exact, also for a streamed job (M5):
-      // see docs/notes/M6-safety.md, Known gaps.
+      // stopping along the planned path is a known gap.
       stop_.start(measured_.q, measured_.qd, config_.accel_limit);
       stop_start_ns_ = info_.scheduled_ns;
       watchdog_.disarm();

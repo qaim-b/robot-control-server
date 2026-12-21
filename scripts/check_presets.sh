@@ -78,8 +78,7 @@ done
   echo "the \`timing\` tests one at a time (\`-j1\`); see docs/testing.md."
   echo
   echo "Skipped tests: \`AllocGuardDeathTest.*\` in release (the allocation guard is compiled out);"
-  echo "\`RtThread.NoPageFaultsAfterWarmup\` in tsan (the TSan runtime's own trace buffers fault in;"
-  echo "see docs/notes/M1-rt-loop.md)."
+  echo "\`RtThread.NoPageFaultsAfterWarmup\` in tsan (the TSan runtime's own trace buffers fault in)."
   echo
   echo "Logs: \`$logdir/<preset>.{configure,build,test}.log\` (in the build volume)."
 } >> "$out"

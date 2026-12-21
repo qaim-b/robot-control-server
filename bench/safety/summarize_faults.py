@@ -8,7 +8,7 @@ import sys
 STANDARD = {"name", "file", "line", "status", "result", "timestamp", "time", "classname",
             "failures", "state_path", "final_state"}
 
-# The documented outcome of each fault (docs/notes/M6-safety.md).
+# The expected outcome of each fault.
 EXPECTED = {
     "HeartbeatLossMidMotionStopsThenIdles":
         "client goes silent at full speed: HeartbeatLost after the timeout, controlled stop "
@@ -56,8 +56,8 @@ def main() -> int:
         measured = "; ".join(f"{k}={v}" for k, v in c.items() if k not in STANDARD)
         print(f"| `{c['name']}` | {EXPECTED.get(c['name'], '?')} | {c.get('state_path', '-')} "
               f"| {c.get('final_state', '-')} | {measured} | {'PASS' if passed else 'FAIL'} |")
-    print("\nFaults that need later milestones are listed in `docs/notes/M6-safety.md` (TODO "
-          "table): kill the plant (M3); flood the API, malformed messages, stall the subscriber, "
+    print("\nFaults covered by later milestones instead of this table: kill the plant (M3); "
+          "flood the API, malformed messages, stall the subscriber, "
           "kill the client through the API (M4); full job queue, planning failure, collision "
           "(M5).")
     print(f"\n**Overall: {'PASS' if all_pass else 'FAIL'}**")

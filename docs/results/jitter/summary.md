@@ -14,7 +14,7 @@ Wake-up latency = actual wake-up time − scheduled wake-up time (`clock_nanosle
 | CPU stress (stress-ng) | prio 80 | cpu 2 | yes | 60000 | 8.4 | 385.0 | 3342.3 | 12062.6 | 441.9 | 342 | 0/0 |
 | API flood (TCP loopback) | prio 80 | cpu 2 | yes | 60000 | 22.5 | 106.5 | 1474.6 | 16589.7 | 298.3 | 92 | 0/0 |
 
-## Against the PREEMPT_RT targets (PLAN.md M1)
+## Against the PREEMPT_RT targets
 
 Targets: max < 100 µs and p99.9 < 50 µs, **on a PREEMPT_RT kernel**. This machine is not one, so the targets are not applicable here; the measured values are listed for reference only and need a PREEMPT_RT machine to be judged.
 

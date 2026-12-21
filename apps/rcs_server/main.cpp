@@ -115,7 +115,7 @@ void usage(std::FILE* out) {
       "  --plant-wait-s S         --driver shm: wait this long for the plant (default 60)\n"
       "  --stale-tolerance N      --driver shm: stale plant cycles bridged before plant_lost\n"
       "                           (default 1: a dead plant faults within 3 cycles; a VM that\n"
-      "                           stalls the plant needs more, see docs/notes/M3-fieldbus.md)\n"
+      "                           stalls the plant needs more)\n"
       "  --seed S                 kitchen seed; must match the plant's --seed (default 0)\n"
       "  --items N                grocery items; must match the plant's --boxes (default 8)\n"
       "  --kitchen FILE           a fixed kitchen (amc kitchen file, or 'standard'); must match\n"
