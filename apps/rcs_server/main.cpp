@@ -402,7 +402,7 @@ void print_link(const char* prefix, const rcs::fieldbus::ShmDriver* shm) {
   std::fflush(stdout);
 }
 
-std::string join(const std::vector<std::string>& v, const char* sep = ",") {
+[[maybe_unused]] std::string join(const std::vector<std::string>& v, const char* sep = ",") {
   std::string out;
   for (std::size_t i = 0; i < v.size(); ++i) {
     out += (i == 0 ? "" : sep) + v[i];
