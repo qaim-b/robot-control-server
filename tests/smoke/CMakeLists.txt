@@ -15,3 +15,9 @@ set_tests_properties(smoke.rcs_server_runs PROPERTIES
   LABELS smoke
   RUN_SERIAL TRUE
   PASS_REGULAR_EXPRESSION "final cycles=[1-9][0-9]*")
+# The server starts the ZeroMQ API, so under TSan it needs the same libzmq suppressions as the
+# API tests (libzmq is not instrumented; races in our own code are still reported).
+if(RCS_SANITIZE MATCHES "thread")
+  set_tests_properties(smoke.rcs_server_runs PROPERTIES ENVIRONMENT
+    "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=${PROJECT_SOURCE_DIR}/tests/api/tsan.supp")
+endif()
